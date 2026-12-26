@@ -38,6 +38,11 @@ enum BookingStatus {
   REFUNDED
 }
 
+enum BookingSeatStatus {
+  ACTIVE
+  REFUNDED
+}
+
 enum PaymentStatus {
   INITIATED
   PENDING
@@ -232,12 +237,13 @@ model Booking {
 }
 
 model BookingSeat {
-  id               String @id @default(uuid()) @db.Uuid
-  bookingId        String @db.Uuid
-  eventId          String @db.Uuid
-  seatId           String @db.Uuid
+  id               String            @id @default(uuid()) @db.Uuid
+  bookingId        String            @db.Uuid
+  eventId          String            @db.Uuid
+  seatId           String            @db.Uuid
+  status           BookingSeatStatus @default(ACTIVE)
   basePricePoisha  Int
-  discountPoisha   Int    @default(0)
+  discountPoisha   Int               @default(0)
   finalPricePoisha Int
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -245,7 +251,7 @@ model BookingSeat {
   seat    Seat    @relation(fields: [seatId], references: [id])
   ticket  Ticket?
 
-  @@index([eventId, seatId])
+  @@index([eventId, seatId, status])
   @@index([bookingId])
 }
 

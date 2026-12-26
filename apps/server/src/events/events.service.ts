@@ -1,9 +1,12 @@
+
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service";
 
+type SeatAvailability = "AVAILABLE" | "HELD" | "SOLD";
+
 @Injectable()
 export class EventsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async findPublishedEvents() {
     return this.prisma.client.event.findMany({
@@ -98,6 +101,110 @@ export class EventsService {
       throw new NotFoundException("Event not found");
     }
 
-    return event;
+    const now = new Date();
+
+    const seatIds = event.sectionPrices.flatMap((sectionPrice) =>
+      sectionPrice.section.seats.map((seat) => seat.id),
+    );
+
+    if (seatIds.length === 0) {
+      return {
+        ...event,
+        sectionPrices: event.sectionPrices.map((sectionPrice) => ({
+          ...sectionPrice,
+          section: {
+            ...sectionPrice.section,
+            seats: [],
+          },
+        })),
+      };
+    }
+
+    const [bookingSeats, activeHolds] = await Promise.all([
+      this.prisma.client.bookingSeat.findMany({
+        where: {
+          eventId,
+          seatId: { in: seatIds },
+          status: "ACTIVE",
+          booking: {
+            OR: [
+              {
+                status: {
+                  in: ["CONFIRMED", "PARTIALLY_REFUNDED"],
+                },
+              },
+              {
+                status: "PENDING_PAYMENT",
+                expiresAt: { gt: now },
+              },
+            ],
+          },
+        },
+        select: {
+          seatId: true,
+          booking: {
+            select: {
+              status: true,
+            },
+          },
+        },
+      }),
+
+      this.prisma.client.seatHold.findMany({
+        where: {
+          eventId,
+          seatId: { in: seatIds },
+          status: "ACTIVE",
+          expiresAt: { gt: now },
+        },
+        select: {
+          seatId: true,
+        },
+      }),
+    ]);
+
+    const soldSeatIds = new Set<string>();
+    const heldSeatIds = new Set<string>();
+
+    for (const bookingSeat of bookingSeats) {
+      if (
+        bookingSeat.booking.status === "CONFIRMED" ||
+        bookingSeat.booking.status === "PARTIALLY_REFUNDED"
+      ) {
+        soldSeatIds.add(bookingSeat.seatId);
+      } else if (bookingSeat.booking.status === "PENDING_PAYMENT") {
+        heldSeatIds.add(bookingSeat.seatId);
+      }
+    }
+
+    for (const hold of activeHolds) {
+      heldSeatIds.add(hold.seatId);
+    }
+
+    const getAvailability = (seatId: string): SeatAvailability => {
+      if (soldSeatIds.has(seatId)) {
+        return "SOLD";
+      }
+
+      if (heldSeatIds.has(seatId)) {
+        return "HELD";
+      }
+
+      return "AVAILABLE";
+    };
+
+    return {
+      ...event,
+      sectionPrices: event.sectionPrices.map((sectionPrice) => ({
+        ...sectionPrice,
+        section: {
+          ...sectionPrice.section,
+          seats: sectionPrice.section.seats.map((seat) => ({
+            ...seat,
+            availability: getAvailability(seat.id),
+          })),
+        },
+      })),
+    };
   }
 }
