@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 
 dotenv.config({ path: "apps/server/.env" });
 
-const { default: prisma } = await import("../src/index.ts");
+const { default: prisma } = await import("../src/index");
 
 const ORGANIZER_EMAIL = "organizer@ticketing.local";
 

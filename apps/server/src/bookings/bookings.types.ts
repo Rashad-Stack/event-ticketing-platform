@@ -1,6 +1,7 @@
 export type CreateBookingResult = {
   bookingId: string;
   paymentId: string;
+  providerRef: string;
   status: string;
   paymentStatus: string;
   subtotalPoisha: number;

@@ -216,6 +216,7 @@ model Booking {
   vatPoisha      Int           @default(0)
   totalPoisha    Int
   currency       String        @default("BDT")
+  expiresAt      DateTime      @db.Timestamptz(3)
   createdAt      DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
 
@@ -227,6 +228,7 @@ model Booking {
 
   @@index([eventId, status])
   @@index([userId, createdAt])
+  @@index([eventId, status, expiresAt])
 }
 
 model BookingSeat {

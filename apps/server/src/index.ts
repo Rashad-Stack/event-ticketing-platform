@@ -1,11 +1,13 @@
-import "reflect-metadata";
 import { env } from "@event-ticketing-platform/env/server";
 import { NestFactory } from "@nestjs/core";
+import "reflect-metadata";
 
 import { AppModule } from "./app.module";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    rawBody: true,
+  });
 
   app.enableCors({
     origin: env.CORS_ORIGIN,

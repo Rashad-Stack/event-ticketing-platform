@@ -62,6 +62,7 @@ export class BookingsService {
         return {
           bookingId: existing.id,
           paymentId: payment.id,
+          providerRef: payment.providerRef ?? `FAKE-${existing.id}`,
           status: existing.status,
           paymentStatus: payment.status,
           subtotalPoisha: existing.subtotalPoisha,
@@ -135,6 +136,7 @@ export class BookingsService {
         return {
           bookingId: concurrentBooking.id,
           paymentId: payment.id,
+          providerRef: payment.providerRef ?? `FAKE-${concurrentBooking.id}`,
           status: concurrentBooking.status,
           paymentStatus: payment.status,
           subtotalPoisha: concurrentBooking.subtotalPoisha,
@@ -287,6 +289,7 @@ export class BookingsService {
           vatPoisha: pricing.vatPoisha,
           totalPoisha: pricing.payablePoisha,
           currency: "BDT",
+          expiresAt: holdRequest.expiresAt,
           seats: {
             create: pricing.seatAllocations.map((allocation) => ({
               eventId: event.id,
@@ -306,6 +309,7 @@ export class BookingsService {
         data: {
           bookingId: booking.id,
           provider: "FAKE_GATEWAY",
+          providerRef: `FAKE-${booking.id}`,
           idempotencyKey: `payment:${booking.id}`,
           amountPoisha: pricing.payablePoisha,
           currency: "BDT",
@@ -343,7 +347,7 @@ export class BookingsService {
       return {
         bookingId: booking.id,
         paymentId: payment.id,
-        status: booking.status,
+        providerRef: payment.providerRef ?? `FAKE-${booking.id}`, status: booking.status,
         paymentStatus: payment.status,
         subtotalPoisha: booking.subtotalPoisha,
         discountPoisha: booking.discountPoisha,

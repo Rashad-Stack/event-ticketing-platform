@@ -7,6 +7,8 @@ import { BookingsModule } from "./bookings/bookings.module";
 import { PrismaModule } from "./database/prisma.module";
 import { EventsModule } from "./events/events.module";
 import { HoldsModule } from "./holds/holds.module";
+import { OutboxModule } from "./outbox/outbox.module";
+import { PaymentsModule } from "./payments/payments.module";
 
 @Module({
   imports: [
@@ -15,6 +17,8 @@ import { HoldsModule } from "./holds/holds.module";
     EventsModule,
     HoldsModule,
     BookingsModule,
+    OutboxModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -150,14 +150,23 @@ export class HoldsService {
           });
         }
 
-        // Find seats already sold or reserved by a pending payment.
+        // Confirmed bookings always reserve seats.
+        // Pending-payment bookings reserve seats only until their expiry.
         const bookedSeats = await tx.bookingSeat.findMany({
           where: {
             eventId,
             booking: {
-              status: {
-                in: ["PENDING_PAYMENT", "CONFIRMED", "PARTIALLY_REFUNDED"],
-              },
+              OR: [
+                {
+                  status: {
+                    in: ["CONFIRMED", "PARTIALLY_REFUNDED"],
+                  },
+                },
+                {
+                  status: "PENDING_PAYMENT",
+                  expiresAt: { gt: now },
+                },
+              ],
             },
           },
           select: { seatId: true },
