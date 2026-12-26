@@ -1,10 +1,330 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../generated"
+  provider     = "prisma-client"
+  output       = "../generated"
   moduleFormat = "esm"
-  runtime = "bun"
+  runtime      = "bun"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  ORGANIZER
+  ADMIN
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+
+enum HoldStatus {
+  ACTIVE
+  CONVERTED
+  EXPIRED
+  RELEASED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUND_PENDING
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PromotionType {
+  EARLY_BIRD
+  GROUP
+  PROMO_CODE
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  organizedEvents  Event[]    @relation("EventOrganizer")
+  holds            SeatHold[]
+  bookings         Booking[]
+  processedRefunds Refund[]   @relation("RefundProcessor")
+
+  @@index([role])
+}
+
+model Venue {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  address   String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  sections VenueSection[]
+  events   Event[]
+}
+
+model VenueSection {
+  id        String   @id @default(uuid()) @db.Uuid
+  venueId   String   @db.Uuid
+  name      String
+  code      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  venue        Venue                 @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  seats        Seat[]
+  eventPricing EventSectionPricing[]
+
+  @@unique([venueId, code])
+  @@index([venueId])
+}
+
+model Seat {
+  id             String   @id @default(uuid()) @db.Uuid
+  venueSectionId String   @db.Uuid
+  row            String
+  number         Int
+  label          String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  section      VenueSection  @relation(fields: [venueSectionId], references: [id], onDelete: Cascade)
+  holds        SeatHold[]
+  bookingSeats BookingSeat[]
+
+  @@unique([venueSectionId, row, number])
+  @@unique([venueSectionId, label])
+  @@index([venueSectionId])
+}
+
+model Event {
+  id          String      @id @default(uuid()) @db.Uuid
+  organizerId String      @db.Uuid
+  venueId     String      @db.Uuid
+  name        String
+  description String?
+  status      EventStatus @default(DRAFT)
+  startsAt    DateTime    @db.Timestamptz(3)
+  endsAt      DateTime    @db.Timestamptz(3)
+  timezone    String      @default("Asia/Dhaka")
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+
+  organizer     User                  @relation("EventOrganizer", fields: [organizerId], references: [id])
+  venue         Venue                 @relation(fields: [venueId], references: [id])
+  sectionPrices EventSectionPricing[]
+  promotions    Promotion[]
+  holds         SeatHold[]
+  bookings      Booking[]
+  bookingSeats  BookingSeat[]
+  tickets       Ticket[]
+
+  @@index([status, startsAt])
+  @@index([organizerId])
+  @@index([venueId])
+}
+
+model EventSectionPricing {
+  id             String @id @default(uuid()) @db.Uuid
+  eventId        String @db.Uuid
+  venueSectionId String @db.Uuid
+  pricePoisha    Int
+
+  event   Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  section VenueSection @relation(fields: [venueSectionId], references: [id])
+
+  @@unique([eventId, venueSectionId])
+  @@index([eventId])
+}
+
+model SeatHold {
+  id        String     @id @default(uuid()) @db.Uuid
+  eventId   String     @db.Uuid
+  seatId    String     @db.Uuid
+  userId    String     @db.Uuid
+  groupId   String     @db.Uuid
+  status    HoldStatus @default(ACTIVE)
+  expiresAt DateTime   @db.Timestamptz(3)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  event Event @relation(fields: [eventId], references: [id])
+  seat  Seat  @relation(fields: [seatId], references: [id])
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@index([eventId, seatId, status, expiresAt])
+  @@index([groupId])
+  @@index([userId, status])
+  @@index([expiresAt])
+}
+
+model Booking {
+  id             String        @id @default(uuid()) @db.Uuid
+  eventId        String        @db.Uuid
+  userId         String        @db.Uuid
+  status         BookingStatus @default(PENDING_PAYMENT)
+  idempotencyKey String        @unique
+  subtotalPoisha Int
+  discountPoisha Int           @default(0)
+  feePoisha      Int           @default(0)
+  vatPoisha      Int           @default(0)
+  totalPoisha    Int
+  currency       String        @default("BDT")
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  event    Event         @relation(fields: [eventId], references: [id])
+  user     User          @relation(fields: [userId], references: [id])
+  seats    BookingSeat[]
+  payments Payment[]
+  refunds  Refund[]
+
+  @@index([eventId, status])
+  @@index([userId, createdAt])
+}
+
+model BookingSeat {
+  id               String @id @default(uuid()) @db.Uuid
+  bookingId        String @db.Uuid
+  eventId          String @db.Uuid
+  seatId           String @db.Uuid
+  basePricePoisha  Int
+  discountPoisha   Int    @default(0)
+  finalPricePoisha Int
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  event   Event   @relation(fields: [eventId], references: [id])
+  seat    Seat    @relation(fields: [seatId], references: [id])
+  ticket  Ticket?
+
+  @@index([eventId, seatId])
+  @@index([bookingId])
+}
+
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  bookingId      String        @db.Uuid
+  provider       String        @default("FAKE_GATEWAY")
+  providerRef    String?       @unique
+  idempotencyKey String        @unique
+  amountPoisha   Int
+  currency       String        @default("BDT")
+  status         PaymentStatus @default(INITIATED)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  booking       Booking               @relation(fields: [bookingId], references: [id])
+  webhookEvents PaymentWebhookEvent[]
+  refunds       Refund[]
+
+  @@index([bookingId, status])
+}
+
+model PaymentWebhookEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  paymentId       String?   @db.Uuid
+  providerEventId String    @unique
+  eventType       String
+  payload         Json
+  receivedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt     DateTime? @db.Timestamptz(3)
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+}
+
+model Ticket {
+  id            String    @id @default(uuid()) @db.Uuid
+  bookingSeatId String    @unique @db.Uuid
+  eventId       String    @db.Uuid
+  code          String    @unique
+  issuedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  usedAt        DateTime? @db.Timestamptz(3)
+
+  bookingSeat BookingSeat @relation(fields: [bookingSeatId], references: [id])
+  event       Event       @relation(fields: [eventId], references: [id])
+
+  @@index([eventId])
+}
+
+model Promotion {
+  id             String        @id @default(uuid()) @db.Uuid
+  eventId        String        @db.Uuid
+  name           String
+  code           String?
+  type           PromotionType
+  discountType   DiscountType
+  discountValue  Int
+  minSeats       Int           @default(1)
+  maxDiscount    Int?
+  startsAt       DateTime?     @db.Timestamptz(3)
+  endsAt         DateTime?     @db.Timestamptz(3)
+  maxRedemptions Int?
+  active         Boolean       @default(true)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, code])
+  @@index([eventId, active])
+}
+
+model Refund {
+  id            String       @id @default(uuid()) @db.Uuid
+  bookingId     String       @db.Uuid
+  paymentId     String?      @db.Uuid
+  processedById String?      @db.Uuid
+  amountPoisha  Int
+  reason        String?
+  status        RefundStatus @default(PENDING)
+  providerRef   String?      @unique
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  booking     Booking  @relation(fields: [bookingId], references: [id])
+  payment     Payment? @relation(fields: [paymentId], references: [id])
+  processedBy User?    @relation("RefundProcessor", fields: [processedById], references: [id])
+
+  @@index([bookingId, status])
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  eventType   String
+  aggregateId String    @db.Uuid
+  payload     Json
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([processedAt, availableAt])
+  @@index([aggregateId])
 }

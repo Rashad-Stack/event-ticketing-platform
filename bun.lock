@@ -21,6 +21,7 @@
       "dependencies": {
         "@event-ticketing-platform/db": "workspace:*",
         "@event-ticketing-platform/env": "workspace:*",
+        "@event-ticketing-platform/validation": "workspace:*",
         "@nestjs/common": "^11.2.1",
         "@nestjs/core": "^11.2.1",
         "@nestjs/platform-express": "^11.2.1",
@@ -49,6 +50,7 @@
       "dependencies": {
         "@base-ui/react": "^1.8.0",
         "@event-ticketing-platform/env": "workspace:*",
+        "@event-ticketing-platform/validation": "workspace:*",
         "@fontsource-variable/inter": "^5.3.0",
         "@hookform/resolvers": "^5.9.1",
         "@prisma/client": "catalog:",
@@ -121,6 +123,17 @@
       "devDependencies": {
         "@event-ticketing-platform/config": "workspace:*",
         "@types/bun": "catalog:",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/validation": {
+      "name": "@event-ticketing-platform/validation",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@event-ticketing-platform/config": "workspace:*",
         "typescript": "^6.0.3",
       },
     },
@@ -247,6 +260,8 @@
     "@event-ticketing-platform/db": ["@event-ticketing-platform/db@workspace:packages/db"],
 
     "@event-ticketing-platform/env": ["@event-ticketing-platform/env@workspace:packages/env"],
+
+    "@event-ticketing-platform/validation": ["@event-ticketing-platform/validation@workspace:packages/validation"],
 
     "@exodus/bytes": ["@exodus/bytes@1.16.0", "", { "peerDependencies": { "@noble/hashes": "^1.8.0 || ^2.0.0" }, "optionalPeers": ["@noble/hashes"] }, "sha512-IcpW84uEn3N7ETtNZMlxKhfl6Pec8rUNGOTBtWbK1FKhJxIFAptZyVrvVRVBimAJxJCgc3PxepxkdWWG4DVzfA=="],
 
