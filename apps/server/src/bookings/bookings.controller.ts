@@ -1,0 +1,57 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Headers,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { z } from "zod";
+import type { AuthenticatedRequest } from "../auth/jwt-auth.guard";
+import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { Roles } from "../auth/roles.decorator";
+import { RolesGuard } from "../auth/roles.guard";
+import { BookingsService } from "./bookings.service";
+
+const createBookingSchema = z.object({
+  holdId: z.string().uuid(),
+  coupon: z.string().trim().min(1).max(50).optional(),
+});
+
+@Controller("bookings")
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles("CUSTOMER")
+export class BookingsController {
+  constructor(private readonly bookingsService: BookingsService) { }
+
+  @Post()
+  create(
+    @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Body() body: unknown,
+  ) {
+    if (!idempotencyKey?.trim()) {
+      throw new BadRequestException("Idempotency-Key header is required");
+    }
+
+    if (idempotencyKey.length > 200) {
+      throw new BadRequestException(
+        "Idempotency-Key must not exceed 200 characters",
+      );
+    }
+
+    const parsed = createBookingSchema.safeParse(body);
+
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+
+    return this.bookingsService.createBooking(
+      request.user.id,
+      parsed.data.holdId,
+      parsed.data.coupon ?? null,
+      idempotencyKey.trim(),
+    );
+  }
+}
