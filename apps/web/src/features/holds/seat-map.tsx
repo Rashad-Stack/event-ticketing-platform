@@ -1,14 +1,30 @@
-
-import { Check } from "lucide-react";
-import { useMemo, useState } from "react";
+import axios from "axios";
+import { Check, Clock, LoaderCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import type {
   EventSeat,
   EventSectionPrice,
 } from "@/features/events/events.api";
+import { eventKeys } from "@/features/events/events.queries";
+import { holdsApi, type CreateHoldResponse } from "./holds.api";
 
 interface SeatMapProps {
+  eventId: string;
   sections: EventSectionPrice[];
+}
+
+interface SelectedSeat {
+  seat: EventSeat;
+  pricePoisha: number;
+  sectionName: string;
+}
+
+interface HoldError {
+  message?: string | string[];
+  unavailableSeatIds?: string[];
+  violations?: { message: string; seatIds?: string[]; ruleId?: string }[];
 }
 
 const MAX_SEATS = 6;
@@ -21,10 +37,29 @@ function formatPrice(pricePoisha: number) {
   }).format(pricePoisha / 100);
 }
 
-export function SeatMap({ sections }: SeatMapProps) {
+function formatTime(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+
+  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+export function SeatMap({ eventId, sections }: SeatMapProps) {
+  const queryClient = useQueryClient();
+
   const [selectedSeats, setSelectedSeats] = useState<
-    Map<string, { seat: EventSeat; pricePoisha: number; sectionName: string }>
+    Map<string, SelectedSeat>
   >(new Map());
+
+  const [isReserving, setIsReserving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [hold, setHold] = useState<CreateHoldResponse | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+
+  const idempotencyRef = useRef<{
+    seatIds: string[];
+    key: string;
+  } | null>(null);
 
   const selectedTotal = useMemo(
     () =>
@@ -35,12 +70,61 @@ export function SeatMap({ sections }: SeatMapProps) {
     [selectedSeats],
   );
 
+  // Restore an existing hold after refreshing the page.
+  useEffect(() => {
+    const saved = sessionStorage.getItem(`ticketing_hold_${eventId}`);
+
+    if (!saved) return;
+
+    try {
+      const parsed = JSON.parse(saved) as CreateHoldResponse;
+
+      if (new Date(parsed.expiresAt).getTime() > Date.now()) {
+        setHold(parsed);
+      } else {
+        sessionStorage.removeItem(`ticketing_hold_${eventId}`);
+      }
+    } catch {
+      sessionStorage.removeItem(`ticketing_hold_${eventId}`);
+    }
+  }, [eventId]);
+
+  // Countdown uses the server-provided expiry timestamp.
+  useEffect(() => {
+    if (!hold) return;
+
+    const updateCountdown = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((new Date(hold.expiresAt).getTime() - Date.now()) / 1000),
+      );
+
+      setRemainingSeconds(remaining);
+
+      if (remaining === 0) {
+        sessionStorage.removeItem(`ticketing_hold_${eventId}`);
+        setHold(null);
+        void queryClient.invalidateQueries({
+          queryKey: eventKeys.detail(eventId),
+        });
+      }
+    };
+
+    updateCountdown();
+
+    const interval = window.setInterval(updateCountdown, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [eventId, hold, queryClient]);
+
   function toggleSeat(
     seat: EventSeat,
     pricePoisha: number,
     sectionName: string,
   ) {
-    if (seat.availability !== "AVAILABLE") return;
+    if (seat.availability !== "AVAILABLE" || hold || isReserving) return;
+
+    setErrorMessage("");
 
     setSelectedSeats((current) => {
       const next = new Map(current);
@@ -55,6 +139,92 @@ export function SeatMap({ sections }: SeatMapProps) {
       next.set(seat.id, { seat, pricePoisha, sectionName });
       return next;
     });
+  }
+
+  async function reserveSeats() {
+    if (selectedSeats.size === 0 || isReserving || hold) return;
+
+    const seatIds = Array.from(selectedSeats.keys()).sort();
+
+    const previousAttempt = idempotencyRef.current;
+
+    const idempotencyKey =
+      previousAttempt &&
+      JSON.stringify(previousAttempt.seatIds) === JSON.stringify(seatIds)
+        ? previousAttempt.key
+        : crypto.randomUUID();
+
+    idempotencyRef.current = {
+      seatIds,
+      key: idempotencyKey,
+    };
+
+    setIsReserving(true);
+    setErrorMessage("");
+
+    try {
+      const result = await holdsApi.create(
+        { eventId, seatIds },
+        idempotencyKey,
+      );
+
+      setHold(result);
+      sessionStorage.setItem(
+        `ticketing_hold_${eventId}`,
+        JSON.stringify(result),
+      );
+
+      setSelectedSeats(new Map());
+
+      await queryClient.invalidateQueries({
+        queryKey: eventKeys.detail(eventId),
+      });
+    } catch (error) {
+      if (axios.isAxiosError<HoldError>(error)) {
+        const data = error.response?.data;
+
+        if (data?.unavailableSeatIds?.length) {
+          const unavailable = new Set(data.unavailableSeatIds);
+
+          setSelectedSeats((current) => {
+            const next = new Map(current);
+
+            for (const seatId of unavailable) {
+              next.delete(seatId);
+            }
+
+            return next;
+          });
+
+          setErrorMessage(
+            `These seats are no longer available: ${data.unavailableSeatIds
+              .map(
+                (id) =>
+                  Array.from(selectedSeats.values()).find(
+                    (item) => item.seat.id === id,
+                  )?.seat.label ?? id,
+              )
+              .join(", ")}. Please select replacement seats.`,
+          );
+        } else if (data?.violations?.length) {
+          setErrorMessage(
+            data.violations.map((item) => item.message).join(" "),
+          );
+        } else if (Array.isArray(data?.message)) {
+          setErrorMessage(data.message.join(", "));
+        } else {
+          setErrorMessage(
+            data?.message ??
+              error.message ??
+              "Unable to reserve your seats. Please try again.",
+          );
+        }
+      } else {
+        setErrorMessage("An unexpected error occurred. Please try again.");
+      }
+    } finally {
+      setIsReserving(false);
+    }
   }
 
   return (
@@ -117,7 +287,7 @@ export function SeatMap({ sections }: SeatMapProps) {
                         .map((seat) => {
                           const selected = selectedSeats.has(seat.id);
                           const unavailable =
-                            seat.availability !== "AVAILABLE";
+                            seat.availability !== "AVAILABLE" || Boolean(hold);
 
                           const statusClass = selected
                             ? "border-primary bg-primary text-primary-foreground"
@@ -131,7 +301,7 @@ export function SeatMap({ sections }: SeatMapProps) {
                             <button
                               key={seat.id}
                               type="button"
-                              disabled={unavailable}
+                              disabled={unavailable || isReserving}
                               aria-label={`${section.name}, seat ${seat.label}, ${
                                 selected
                                   ? "selected"
@@ -162,22 +332,65 @@ export function SeatMap({ sections }: SeatMapProps) {
         })}
       </div>
 
-      <div className="mt-8 rounded-lg border-t pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold">
-              Selected seats ({selectedSeats.size}/{MAX_SEATS})
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {Array.from(selectedSeats.values())
-                .map((item) => item.seat.label)
-                .join(", ") || "No seats selected"}
-            </p>
+      {errorMessage && (
+        <div
+          role="alert"
+          className="mt-6 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
+        >
+          {errorMessage}
+        </div>
+      )}
+
+      {hold && remainingSeconds > 0 && (
+        <div className="mt-6 rounded-lg border border-primary/30 bg-primary/5 p-4">
+          <div className="flex items-center gap-2 font-semibold text-primary">
+            <Clock size={18} />
+            Seats reserved successfully
+          </div>
+          <p className="mt-2 text-sm">
+            Your reservation expires in{" "}
+            <strong>{formatTime(remainingSeconds)}</strong>.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Hold ID: {hold.holdId}
+          </p>
+        </div>
+      )}
+
+      {!hold && (
+        <div className="mt-8 rounded-lg border-t pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold">
+                Selected seats ({selectedSeats.size}/{MAX_SEATS})
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {Array.from(selectedSeats.values())
+                  .map((item) => item.seat.label)
+                  .join(", ") || "No seats selected"}
+              </p>
+            </div>
+
+            <p className="text-xl font-bold">{formatPrice(selectedTotal)}</p>
           </div>
 
-          <p className="text-xl font-bold">{formatPrice(selectedTotal)}</p>
+          <button
+            type="button"
+            onClick={reserveSeats}
+            disabled={selectedSeats.size === 0 || isReserving}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isReserving ? (
+              <>
+                <LoaderCircle size={18} className="animate-spin" />
+                Reserving seats...
+              </>
+            ) : (
+              "Reserve selected seats"
+            )}
+          </button>
         </div>
-      </div>
+      )}
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { useEventQuery } from "@/features/events/events.queries";
+import { SeatMap } from "@/features/holds/seat-map";
 
 function formatPrice(pricePoisha: number) {
   return new Intl.NumberFormat("en-BD", {
@@ -146,6 +147,10 @@ export default function EventDetails() {
           ))}
         </div>
       </section>
+      <SeatMap
+        eventId={event.id}
+        sections={event.sectionPrices}
+      />
     </main>
   );
 }
