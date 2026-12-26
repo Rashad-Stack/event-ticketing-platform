@@ -1,0 +1,3 @@
+{
+  "extends": "@event-ticketing-platform/config/tsconfig.base.json"
+}
