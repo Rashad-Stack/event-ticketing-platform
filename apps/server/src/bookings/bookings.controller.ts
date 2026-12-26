@@ -3,9 +3,11 @@ import {
   Body,
   Controller,
   Headers,
+  Param,
+  Patch,
   Post,
   Req,
-  UseGuards,
+  UseGuards
 } from "@nestjs/common";
 import { z } from "zod";
 import type { AuthenticatedRequest } from "../auth/jwt-auth.guard";
@@ -18,6 +20,13 @@ const createBookingSchema = z.object({
   holdId: z.string().uuid(),
   coupon: z.string().trim().min(1).max(50).optional(),
 });
+
+const cancelBookingSchema = z.object({
+  seatIds: z.array(z.string().uuid()).min(1).max(6),
+}).refine(
+  (value) => new Set(value.seatIds).size === value.seatIds.length,
+  { message: "Duplicate seat IDs are not allowed" },
+);
 
 @Controller("bookings")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -52,6 +61,29 @@ export class BookingsController {
       parsed.data.holdId,
       parsed.data.coupon ?? null,
       idempotencyKey.trim(),
+    );
+  }
+
+  @Patch(":bookingId/cancel")
+  cancel(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: unknown,
+    @Param("bookingId") bookingId: string,
+  ) {
+    if (!z.string().uuid().safeParse(bookingId).success) {
+      throw new BadRequestException("Invalid booking ID");
+    }
+
+    const parsed = cancelBookingSchema.safeParse(body);
+
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+
+    return this.bookingsService.cancelSeats(
+      request.user.id,
+      bookingId,
+      parsed.data.seatIds,
     );
   }
 }

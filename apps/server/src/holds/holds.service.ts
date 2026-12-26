@@ -155,6 +155,7 @@ export class HoldsService {
         const bookedSeats = await tx.bookingSeat.findMany({
           where: {
             eventId,
+            status: "ACTIVE",
             booking: {
               OR: [
                 {

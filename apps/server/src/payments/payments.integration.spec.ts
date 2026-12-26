@@ -523,6 +523,47 @@ describe("PaymentsService PostgreSQL integration", () => {
     expect(tickets).toHaveLength(1);
   }, 30_000);
 
+  it("does not resurrect a failed payment when a success webhook arrives later", async () => {
+    const fixture = await createFixture(1);
+    const { booking, payment } = await createBookingAndPayment(fixture);
+
+    await paymentsService.processWebhook({
+      event_id: `evt-fail-first-${randomUUID()}`,
+      type: "payment.failed",
+      payment_ref: payment.providerRef!,
+      amount: 100,
+    });
+
+    const result = await paymentsService.processWebhook({
+      event_id: `evt-success-later-${randomUUID()}`,
+      type: "payment.succeeded",
+      payment_ref: payment.providerRef!,
+      amount: 100,
+    });
+
+    const [updatedBooking, updatedPayment, tickets] = await Promise.all([
+      prisma.booking.findUniqueOrThrow({
+        where: { id: booking.id },
+      }),
+      prisma.payment.findUniqueOrThrow({
+        where: { id: payment.id },
+      }),
+      prisma.ticket.findMany({
+        where: { eventId: fixture.eventId },
+      }),
+    ]);
+
+    expect(result).toMatchObject({
+      received: true,
+      processed: false,
+      reason: "Payment is already in a terminal state",
+    });
+
+    expect(updatedBooking.status).toBe("EXPIRED");
+    expect(updatedPayment.status).toBe("FAILED");
+    expect(tickets).toHaveLength(0);
+  }, 30_000);
+
   it("TC-18: a late successful payment cannot reclaim seats already sold to another customer", async () => {
     const fixture = await createFixture(1);
 

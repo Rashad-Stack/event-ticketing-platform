@@ -6,10 +6,12 @@ import {
 import { PrismaService } from "../database/prisma.service";
 import {
   DEFAULT_PROMOTIONS,
+  calculateSeatRefund,
   price_booking,
 } from "../pricing/pricing.service";
 import type { PricingSeat } from "../pricing/pricing.types";
 import type { CreateBookingResult } from "./bookings.types";
+
 
 @Injectable()
 export class BookingsService {
@@ -229,6 +231,7 @@ export class BookingsService {
         where: {
           eventId: event.id,
           seatId: { in: requestedSeatIds },
+          status: "ACTIVE",
           booking: {
             status: {
               in: ["PENDING_PAYMENT", "CONFIRMED", "PARTIALLY_REFUNDED"],
@@ -363,6 +366,144 @@ export class BookingsService {
           discountPoisha: seat.discountPoisha,
           finalPricePoisha: seat.finalPricePoisha,
         })),
+      };
+    });
+  }
+
+  async cancelSeats(
+    userId: string,
+    bookingId: string,
+    seatIds: string[],
+  ) {
+    if (seatIds.length === 0 || new Set(seatIds).size !== seatIds.length) {
+      throw new ConflictException("Select unique seats to cancel");
+    }
+
+    return this.prisma.client.$transaction(async (tx) => {
+      const booking = await tx.booking.findFirst({
+        where: { id: bookingId, userId },
+        include: {
+          seats: true,
+          payments: true,
+          event: { select: { startsAt: true } },
+        },
+      });
+
+      if (!booking) {
+        throw new NotFoundException("Booking not found");
+      }
+
+      await tx.$queryRaw`
+      SELECT id FROM "Event"
+      WHERE id = ${booking.eventId}::uuid
+      FOR UPDATE
+    `;
+
+      const lockedBooking = await tx.booking.findUniqueOrThrow({
+        where: { id: bookingId },
+        include: {
+          seats: true,
+          payments: true,
+          event: { select: { startsAt: true } },
+        },
+      });
+
+      if (lockedBooking.status !== "CONFIRMED" &&
+        lockedBooking.status !== "PARTIALLY_REFUNDED") {
+        throw new ConflictException("Booking cannot be cancelled");
+      }
+
+      const selectedSeats = lockedBooking.seats.filter(
+        (seat) => seatIds.includes(seat.seatId) && seat.status === "ACTIVE",
+      );
+
+      if (selectedSeats.length !== seatIds.length) {
+        throw new ConflictException(
+          "One or more selected seats are unavailable for cancellation",
+        );
+      }
+
+      const now = new Date();
+      const payment = lockedBooking.payments.find(
+        (item) => item.status === "SUCCEEDED" ||
+          item.status === "PARTIALLY_REFUNDED",
+      );
+
+      if (!payment) {
+        throw new ConflictException("No refundable payment was found");
+      }
+
+      const refunds = selectedSeats.map((seat) => ({
+        seatId: seat.seatId,
+        ...calculateSeatRefund(
+          seat.finalPricePoisha,
+          lockedBooking.event.startsAt,
+          now,
+        ),
+      }));
+
+      const totalRefundPoisha = refunds.reduce(
+        (sum, refund) => sum + refund.refundPoisha,
+        0,
+      );
+
+      const refundedSeatIds = selectedSeats.map((seat) => seat.id);
+
+      await tx.bookingSeat.updateMany({
+        where: {
+          id: { in: refundedSeatIds },
+          status: "ACTIVE",
+        },
+        data: { status: "REFUNDED" },
+      });
+
+      await tx.ticket.deleteMany({
+        where: { bookingSeatId: { in: refundedSeatIds } },
+      });
+
+      if (totalRefundPoisha > 0) {
+        await tx.refund.create({
+          data: {
+            bookingId,
+            paymentId: payment.id,
+            amountPoisha: totalRefundPoisha,
+            reason: "Customer seat cancellation",
+            status: "PENDING",
+          },
+        });
+      }
+
+      const remainingActiveSeats = await tx.bookingSeat.count({
+        where: { bookingId, status: "ACTIVE" },
+      });
+
+      const nextBookingStatus =
+        remainingActiveSeats === 0
+          ? "REFUNDED"
+          : "PARTIALLY_REFUNDED";
+
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: { status: nextBookingStatus },
+      });
+
+      if (totalRefundPoisha > 0) {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: {
+            status:
+              remainingActiveSeats === 0
+                ? "REFUND_PENDING"
+                : "PARTIALLY_REFUNDED",
+          },
+        });
+      }
+
+      return {
+        bookingId,
+        status: nextBookingStatus,
+        totalRefundPoisha,
+        refunds,
       };
     });
   }

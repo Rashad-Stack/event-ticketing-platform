@@ -1,6 +1,19 @@
 
-import { ConflictException, Injectable } from "@nestjs/common";
+import { env } from "@event-ticketing-platform/env/server";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { createHmac } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
+import { verifyWebhookSignature } from "./webhook-signature";
+
+export type FakePaymentAction =
+  | "SUCCEED"
+  | "FAIL"
+  | "SUCCEED_DUPLICATE"
+  | "SUCCEED_LATE";
 
 export type PaymentWebhookPayload = {
   event_id: string;
@@ -31,7 +44,10 @@ function matchesWebhookPayload(
 export class PaymentsService {
   constructor(private readonly prisma: PrismaService) { }
 
-  async processWebhook(payload: PaymentWebhookPayload) {
+  async processWebhook(
+    payload: PaymentWebhookPayload,
+    availabilityAt: Date = new Date(),
+  ) {
     try {
       return await this.prisma.client.$transaction(async (tx) => {
         // Check whether this gateway event has already been received.
@@ -165,6 +181,7 @@ export class PaymentsService {
 
         // A previously failed or refunded payment cannot be resurrected.
         if (
+          payment.status === "FAILED" ||
           payment.status === "REFUND_PENDING" ||
           payment.status === "PARTIALLY_REFUNDED" ||
           payment.status === "REFUNDED"
@@ -249,7 +266,7 @@ export class PaymentsService {
                 },
                 {
                   status: "PENDING_PAYMENT",
-                  expiresAt: { gt: now },
+                  expiresAt: { gt: availabilityAt },
                 },
               ],
             },
@@ -262,7 +279,7 @@ export class PaymentsService {
             eventId: payment.booking.eventId,
             seatId: { in: bookingSeatIds },
             status: "ACTIVE",
-            expiresAt: { gt: now },
+            expiresAt: { gt: availabilityAt },
           },
           select: { seatId: true },
         });
@@ -385,4 +402,87 @@ export class PaymentsService {
       throw error;
     }
   }
+
+  /**
+   * Server-side fake gateway.
+   * It creates a signed webhook and sends it through the same verification
+   * and processing logic used by an external payment provider.
+   */
+  async simulateFakePayment(
+    userId: string,
+    bookingId: string,
+    action: FakePaymentAction,
+  ) {
+    const payment = await this.prisma.client.payment.findFirst({
+      where: {
+        bookingId,
+        booking: { userId },
+      },
+      select: {
+        providerRef: true,
+        amountPoisha: true,
+      },
+    });
+
+    // Do not reveal whether another customer's booking exists.
+    if (!payment?.providerRef) {
+      throw new NotFoundException("Booking or payment not found");
+    }
+
+    const amount = payment.amountPoisha / 100;
+
+    if (!Number.isSafeInteger(amount)) {
+      throw new ConflictException("Payment amount is not a whole BDT amount");
+    }
+
+    const payload: PaymentWebhookPayload = {
+      event_id: `fake_${bookingId}_${action.toLowerCase()}`,
+      type: action === "FAIL" ? "payment.failed" : "payment.succeeded",
+      payment_ref: payment.providerRef,
+      amount,
+    };
+
+    // Sign the exact raw JSON body, just as a gateway would.
+    const rawBody = Buffer.from(JSON.stringify(payload), "utf8");
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", env.PAYMENT_WEBHOOK_SECRET)
+      .update(`${timestamp}.`)
+      .update(rawBody)
+      .digest("hex");
+
+    if (
+      !verifyWebhookSignature(
+        rawBody,
+        timestamp,
+        signature,
+        env.PAYMENT_WEBHOOK_SECRET,
+      )
+    ) {
+      throw new Error("Internal fake gateway signature verification failed");
+    }
+
+    // Simulate nine minutes passing without sleeping or changing the real clock.
+    // Only availability checks use this simulated time.
+    const availabilityAt =
+      action === "SUCCEED_LATE"
+        ? new Date(Date.now() + 9 * 60 * 1000)
+        : new Date();
+
+    const deliveries = action === "SUCCEED_DUPLICATE" ? 3 : 1;
+    const results = [];
+
+    for (let attempt = 0; attempt < deliveries; attempt += 1) {
+      results.push(
+        await this.processWebhook(payload, availabilityAt),
+      );
+    }
+
+    return {
+      action,
+      deliveries,
+      result: results[results.length - 1],
+      attempts: results,
+    };
+  }
+
 }
