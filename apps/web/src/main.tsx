@@ -1,13 +1,17 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import React from "react";
 import ReactDOM from "react-dom/client";
 import { RouterProvider } from "react-router";
 
-import "./index.css";
+import { queryClient } from "@/lib/query-client";
 import { router } from "./router";
 
-const rootElement = document.getElementById("app");
+import "./index.css";
 
-if (!rootElement) {
-  throw new Error("Root element not found");
-}
-
-ReactDOM.createRoot(rootElement).render(<RouterProvider router={router} />);
+ReactDOM.createRoot(document.getElementById("app")!).render(
+  <React.StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </React.StrictMode>,
+);
