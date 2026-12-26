@@ -1,15 +1,21 @@
+
 import { api } from "@/lib/axios";
+
+export type SeatAvailability = "AVAILABLE" | "HELD" | "SOLD";
+
+export interface EventSeat {
+  id: string;
+  row: string;
+  number: number;
+  label: string;
+  availability?: SeatAvailability;
+}
 
 export interface EventSection {
   id: string;
   name: string;
   code: string;
-  seats: {
-    id: string;
-    row: string;
-    number: number;
-    label: string;
-  }[];
+  seats: EventSeat[];
 }
 
 export interface EventSectionPrice {

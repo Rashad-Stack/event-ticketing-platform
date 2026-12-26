@@ -1,0 +1,192 @@
+
+import { Check } from "lucide-react";
+import { useMemo, useState } from "react";
+
+import type {
+  EventSeat,
+  EventSectionPrice,
+} from "@/features/events/events.api";
+
+interface SeatMapProps {
+  sections: EventSectionPrice[];
+}
+
+const MAX_SEATS = 6;
+
+function formatPrice(pricePoisha: number) {
+  return new Intl.NumberFormat("en-BD", {
+    style: "currency",
+    currency: "BDT",
+    maximumFractionDigits: 0,
+  }).format(pricePoisha / 100);
+}
+
+export function SeatMap({ sections }: SeatMapProps) {
+  const [selectedSeats, setSelectedSeats] = useState<
+    Map<string, { seat: EventSeat; pricePoisha: number; sectionName: string }>
+  >(new Map());
+
+  const selectedTotal = useMemo(
+    () =>
+      Array.from(selectedSeats.values()).reduce(
+        (total, item) => total + item.pricePoisha,
+        0,
+      ),
+    [selectedSeats],
+  );
+
+  function toggleSeat(
+    seat: EventSeat,
+    pricePoisha: number,
+    sectionName: string,
+  ) {
+    if (seat.availability !== "AVAILABLE") return;
+
+    setSelectedSeats((current) => {
+      const next = new Map(current);
+
+      if (next.has(seat.id)) {
+        next.delete(seat.id);
+        return next;
+      }
+
+      if (next.size >= MAX_SEATS) return current;
+
+      next.set(seat.id, { seat, pricePoisha, sectionName });
+      return next;
+    });
+  }
+
+  return (
+    <section className="mt-10 rounded-xl border bg-card p-4 shadow-sm md:p-6">
+      <div>
+        <h2 className="text-2xl font-bold">Choose your seats</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Select up to {MAX_SEATS} seats. You can choose seats from different
+          sections.
+        </p>
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-4 text-xs text-muted-foreground">
+        <Legend color="bg-muted border" label="Available" />
+        <Legend color="bg-primary border-primary" label="Selected" />
+        <Legend color="bg-amber-500 border-amber-500" label="Held" />
+        <Legend color="bg-destructive border-destructive" label="Sold" />
+      </div>
+
+      <div className="my-8 rounded-lg border bg-muted/40 px-4 py-3 text-center">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          Stage
+        </p>
+      </div>
+
+      <div className="space-y-8">
+        {sections.map(({ section, pricePoisha }) => {
+          const rows = new Map<string, EventSeat[]>();
+
+          for (const seat of section.seats) {
+            const row = rows.get(seat.row) ?? [];
+            row.push(seat);
+            rows.set(seat.row, row);
+          }
+
+          return (
+            <div key={section.id}>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">
+                  {section.name} ({section.code})
+                </h3>
+                <span className="text-sm text-muted-foreground">
+                  {formatPrice(pricePoisha)} / seat
+                </span>
+              </div>
+
+              <div className="overflow-x-auto pb-2">
+                <div className="mx-auto w-fit min-w-full space-y-3">
+                  {Array.from(rows.entries()).map(([rowName, seats]) => (
+                    <div
+                      key={rowName}
+                      className="flex min-w-max items-center justify-center gap-2"
+                    >
+                      <span className="w-6 text-xs font-medium text-muted-foreground">
+                        {rowName}
+                      </span>
+
+                      {seats
+                        .sort((a, b) => a.number - b.number)
+                        .map((seat) => {
+                          const selected = selectedSeats.has(seat.id);
+                          const unavailable =
+                            seat.availability !== "AVAILABLE";
+
+                          const statusClass = selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : seat.availability === "SOLD"
+                              ? "cursor-not-allowed border-destructive bg-destructive text-white opacity-70"
+                              : seat.availability === "HELD"
+                                ? "cursor-not-allowed border-amber-500 bg-amber-500 text-white opacity-80"
+                                : "border-border bg-background hover:border-primary hover:bg-primary/10";
+
+                          return (
+                            <button
+                              key={seat.id}
+                              type="button"
+                              disabled={unavailable}
+                              aria-label={`${section.name}, seat ${seat.label}, ${
+                                selected
+                                  ? "selected"
+                                  : seat.availability?.toLowerCase() ??
+                                    "available"
+                              }`}
+                              aria-pressed={selected}
+                              onClick={() =>
+                                toggleSeat(seat, pricePoisha, section.name)
+                              }
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border text-xs font-medium transition-colors disabled:cursor-not-allowed ${statusClass}`}
+                              title={`${seat.label} — ${
+                                selected
+                                  ? "Selected"
+                                  : seat.availability ?? "AVAILABLE"
+                              }`}
+                            >
+                              {selected ? <Check size={15} /> : seat.number}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-8 rounded-lg border-t pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold">
+              Selected seats ({selectedSeats.size}/{MAX_SEATS})
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {Array.from(selectedSeats.values())
+                .map((item) => item.seat.label)
+                .join(", ") || "No seats selected"}
+            </p>
+          </div>
+
+          <p className="text-xl font-bold">{formatPrice(selectedTotal)}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Legend({ color, label }: { color: string; label: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className={`h-3 w-3 rounded-sm border ${color}`} />
+      {label}
+    </span>
+  );
+}
