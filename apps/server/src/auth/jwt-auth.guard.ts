@@ -31,7 +31,7 @@ export class JwtAuthGuard implements CanActivate {
     const token = authorization.slice(7).trim();
 
     if (!token) {
-      return false;
+      throw new UnauthorizedException("Authentication required");
     }
 
     const payload = verifyAccessToken(token);

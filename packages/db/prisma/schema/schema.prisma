@@ -74,10 +74,11 @@ model User {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 
-  organizedEvents  Event[]    @relation("EventOrganizer")
+  organizedEvents  Event[]           @relation("EventOrganizer")
   holds            SeatHold[]
   bookings         Booking[]
-  processedRefunds Refund[]   @relation("RefundProcessor")
+  processedRefunds Refund[]          @relation("RefundProcessor")
+  holdRequests     SeatHoldRequest[]
 
   @@index([role])
 }
@@ -145,6 +146,7 @@ model Event {
   bookings      Booking[]
   bookingSeats  BookingSeat[]
   tickets       Ticket[]
+  holdRequests  SeatHoldRequest[]
 
   @@index([status, startsAt])
   @@index([organizerId])
@@ -182,6 +184,24 @@ model SeatHold {
   @@index([groupId])
   @@index([userId, status])
   @@index([expiresAt])
+}
+
+model SeatHoldRequest {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  eventId        String   @db.Uuid
+  idempotencyKey String   @db.VarChar(255)
+  requestHash    String   @db.VarChar(64)
+  seatIds        String[] @db.Uuid
+  groupId        String   @db.Uuid
+  expiresAt      DateTime @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  user  User  @relation(fields: [userId], references: [id])
+  event Event @relation(fields: [eventId], references: [id])
+
+  @@unique([userId, idempotencyKey])
+  @@index([eventId, expiresAt])
 }
 
 model Booking {
