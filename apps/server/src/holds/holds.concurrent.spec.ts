@@ -12,7 +12,9 @@ import {
 import { PrismaService } from "../database/prisma.service";
 import { HoldsService } from "./holds.service";
 
-const holdsService = new HoldsService(new PrismaService(prisma));
+const holdsService = new HoldsService(new PrismaService(prisma), {
+  publishSeatMapChanged: () => { },
+} as never);
 
 const suffix = randomUUID();
 const eventId = randomUUID();

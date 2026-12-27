@@ -1,4 +1,3 @@
-
 import {
   ConflictException,
   Injectable,
@@ -7,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
+import { SeatMapGateway } from "../events/seat-map.gateway";
 
 const HOLD_DURATION_MS = 8 * 60 * 1000;
 
@@ -34,7 +34,10 @@ type CreateHoldResult = {
 
 @Injectable()
 export class HoldsService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly seatMapGateway: SeatMapGateway,
+  ) { }
 
   async createHold(
     userId: string,
@@ -48,7 +51,7 @@ export class HoldsService {
       .digest("hex");
 
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
+      const result = await this.prisma.client.$transaction(async (tx) => {
         // Serialize all hold requests for this event.
         await tx.$queryRaw`
           SELECT id
@@ -305,6 +308,16 @@ export class HoldsService {
           idempotent: false,
         };
       });
+
+
+      if (!result.idempotent) {
+        this.seatMapGateway.publishSeatMapChanged(
+          result.eventId,
+          result.seatIds,
+        );
+      }
+
+      return result;
     } catch (error) {
       // A key reused concurrently on another event can hit the unique index.
       if (

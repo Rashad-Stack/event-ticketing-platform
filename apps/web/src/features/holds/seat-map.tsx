@@ -63,6 +63,126 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
     key: string;
   } | null>(null);
 
+  const lastVersionRef = useRef(0);
+
+  // Keep the seat map synchronized across customers and recover after reconnects.
+  useEffect(() => {
+    const token = sessionStorage.getItem("ticketing_access_token");
+
+    if (!token) return;
+
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let reconnectAttempts = 0;
+    let stopped = false;
+
+    const connect = () => {
+      if (stopped) return;
+
+      const serverUrl = new URL(
+        import.meta.env.VITE_SERVER_URL || "http://localhost:3000",
+      );
+      const protocol = serverUrl.protocol === "https:" ? "wss:" : "ws:";
+      const wsUrl = new URL(`${protocol}//${serverUrl.host}/ws/seat-map`);
+
+      wsUrl.searchParams.set("eventId", eventId);
+      wsUrl.searchParams.set("token", token);
+
+      const ws = new WebSocket(wsUrl);
+      socket = ws;
+
+      ws.onopen = () => {
+        console.log("[SeatMap WS] Connected:", eventId);
+      };
+
+      ws.onmessage = (message) => {
+        try {
+          console.log("[SeatMap WS] Received:", message.data);
+
+          const data = JSON.parse(message.data as string) as {
+            type: string;
+            version?: number;
+            eventId?: string;
+          };
+
+          if (data.eventId !== eventId) return;
+
+          if (data.type === "snapshot") {
+            lastVersionRef.current = data.version ?? 0;
+            reconnectAttempts = 0;
+
+            void queryClient.refetchQueries({
+              queryKey: eventKeys.detail(eventId),
+              exact: true,
+            });
+            return;
+          }
+
+          if (
+            data.type === "seat-map-updated" &&
+            typeof data.version === "number"
+          ) {
+            const missedMessages =
+              data.version > lastVersionRef.current + 1;
+
+            lastVersionRef.current = Math.max(
+              lastVersionRef.current,
+              data.version,
+            );
+
+            void queryClient.refetchQueries({
+              queryKey: eventKeys.detail(eventId),
+              exact: true,
+            });
+
+            if (missedMessages) {
+              console.warn(
+                "[SeatMap WS] Missed updates; refreshing seat map.",
+              );
+            }
+          }
+
+          if (data.type === "error") {
+            console.error("[SeatMap WS] Server error:", message.data);
+          }
+        } catch {
+          console.error("[SeatMap WS] Could not process message.");
+        }
+      };
+
+      ws.onclose = (event) => {
+        console.warn(
+          "[SeatMap WS] Disconnected:",
+          event.code,
+          event.reason,
+        );
+
+        if (stopped) return;
+
+        const delay = Math.min(1000 * 2 ** reconnectAttempts, 15000);
+        reconnectAttempts += 1;
+        reconnectTimer = window.setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        console.error("[SeatMap WS] Connection error.");
+        // Let onclose handle reconnection.
+      };
+    };
+
+    connect();
+
+    return () => {
+      stopped = true;
+
+      if (reconnectTimer !== undefined) {
+        window.clearTimeout(reconnectTimer);
+      }
+
+      socket?.close();
+    };
+  }, [eventId, queryClient]);
+
   const selectedTotal = useMemo(
     () =>
       Array.from(selectedSeats.values()).reduce(
@@ -352,9 +472,9 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
                               type="button"
                               disabled={unavailable || isReserving}
                               aria-label={`${section.name}, seat ${seat.label}, ${selected
-                                  ? "selected"
-                                  : seat.availability?.toLowerCase() ??
-                                  "available"
+                                ? "selected"
+                                : seat.availability?.toLowerCase() ??
+                                "available"
                                 }`}
                               aria-pressed={selected}
                               onClick={() =>
@@ -362,8 +482,8 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
                               }
                               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border text-xs font-medium transition-colors disabled:cursor-not-allowed ${statusClass}`}
                               title={`${seat.label} — ${selected
-                                  ? "Selected"
-                                  : seat.availability ?? "AVAILABLE"
+                                ? "Selected"
+                                : seat.availability ?? "AVAILABLE"
                                 }`}
                             >
                               {selected ? <Check size={15} /> : seat.number}

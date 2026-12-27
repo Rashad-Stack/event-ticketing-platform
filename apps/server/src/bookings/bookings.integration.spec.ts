@@ -7,7 +7,9 @@ import { HoldsService } from "../holds/holds.service";
 import { BookingsService } from "./bookings.service";
 
 const bookingsService = new BookingsService(new PrismaService(prisma));
-const holdsService = new HoldsService(new PrismaService(prisma));
+const holdsService = new HoldsService(new PrismaService(prisma), {
+  publishSeatMapChanged: () => { },
+} as never);
 
 const fixtures: {
   eventId: string;
