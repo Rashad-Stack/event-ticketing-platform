@@ -1,4 +1,3 @@
-
 import { Module } from "@nestjs/common";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
@@ -9,6 +8,7 @@ import { EventsModule } from "./events/events.module";
 import { HoldsModule } from "./holds/holds.module";
 import { OutboxModule } from "./outbox/outbox.module";
 import { PaymentsModule } from "./payments/payments.module";
+import { ReportsModule } from "./reports/reports.module";
 
 @Module({
   imports: [
@@ -19,6 +19,7 @@ import { PaymentsModule } from "./payments/payments.module";
     BookingsModule,
     OutboxModule,
     PaymentsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

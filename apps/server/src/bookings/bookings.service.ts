@@ -477,9 +477,16 @@ export class BookingsService {
         where: { bookingId, status: "ACTIVE" },
       });
 
+      const totalRefunds = await tx.refund.aggregate({
+        where: { bookingId },
+        _sum: { amountPoisha: true },
+      });
+
+      const hasRefund = (totalRefunds._sum.amountPoisha ?? 0) > 0;
+
       const nextBookingStatus =
         remainingActiveSeats === 0
-          ? "REFUNDED"
+          ? "CANCELLED"
           : "PARTIALLY_REFUNDED";
 
       await tx.booking.update({
@@ -487,7 +494,7 @@ export class BookingsService {
         data: { status: nextBookingStatus },
       });
 
-      if (totalRefundPoisha > 0) {
+      if (hasRefund) {
         await tx.payment.update({
           where: { id: payment.id },
           data: {
