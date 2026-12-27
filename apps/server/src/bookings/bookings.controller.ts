@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Headers,
   Param,
   Patch,
@@ -15,6 +16,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { BookingsService } from "./bookings.service";
+import type { BookingDetailResult } from "./bookings.types";
 
 const createBookingSchema = z.object({
   holdId: z.string().uuid(),
@@ -61,6 +63,21 @@ export class BookingsController {
       parsed.data.holdId,
       parsed.data.coupon ?? null,
       idempotencyKey.trim(),
+    );
+  }
+
+  @Get(":bookingId")
+  async getBooking(
+    @Req() request: AuthenticatedRequest,
+    @Param("bookingId") bookingId: string,
+  ): Promise<BookingDetailResult> {
+    if (!z.string().uuid().safeParse(bookingId).success) {
+      throw new BadRequestException("Invalid booking ID");
+    }
+
+    return this.bookingsService.getBooking(
+      request.user.id,
+      bookingId,
     );
   }
 

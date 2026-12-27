@@ -19,3 +19,41 @@ export type CreateBookingResult = {
     finalPricePoisha: number;
   }[];
 };
+
+export type BookingDetailResult = {
+  id: string;
+  eventId: string;
+  userId: string;
+  status: string;
+  subtotalPoisha: number;
+  discountPoisha: number;
+  feePoisha: number;
+  vatPoisha: number;
+  totalPoisha: number;
+  currency: string;
+  expiresAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+  seats: {
+    id: string;
+    bookingId: string;
+    eventId: string;
+    seatId: string;
+    status: string;
+    basePricePoisha: number;
+    discountPoisha: number;
+    finalPricePoisha: number;
+  }[];
+  payments: {
+    status: string;
+    amountPoisha: number;
+    currency: string;
+    providerRef: string | null;
+  }[];
+  event: {
+    id: string;
+    name: string;
+    startsAt: Date;
+    timezone: string;
+  };
+};

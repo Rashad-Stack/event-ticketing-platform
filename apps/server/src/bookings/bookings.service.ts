@@ -10,7 +10,7 @@ import {
   price_booking,
 } from "../pricing/pricing.service";
 import type { PricingSeat } from "../pricing/pricing.types";
-import type { CreateBookingResult } from "./bookings.types";
+import type { BookingDetailResult, CreateBookingResult } from "./bookings.types";
 
 
 @Injectable()
@@ -233,9 +233,17 @@ export class BookingsService {
           seatId: { in: requestedSeatIds },
           status: "ACTIVE",
           booking: {
-            status: {
-              in: ["PENDING_PAYMENT", "CONFIRMED", "PARTIALLY_REFUNDED"],
-            },
+            OR: [
+              {
+                status: {
+                  in: ["CONFIRMED", "PARTIALLY_REFUNDED"],
+                },
+              },
+              {
+                status: "PENDING_PAYMENT",
+                expiresAt: { gt: now },
+              },
+            ],
           },
         },
         select: { seatId: true },
@@ -368,6 +376,40 @@ export class BookingsService {
         })),
       };
     });
+  }
+
+  async getBooking(userId: string, bookingId: string): Promise<BookingDetailResult> {
+    const booking = await this.prisma.client.booking.findFirst({
+      where: {
+        id: bookingId,
+        userId,
+      },
+      include: {
+        seats: true,
+        payments: {
+          select: {
+            status: true,
+            amountPoisha: true,
+            currency: true,
+            providerRef: true,
+          },
+        },
+        event: {
+          select: {
+            id: true,
+            name: true,
+            startsAt: true,
+            timezone: true,
+          },
+        },
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundException("Booking not found");
+    }
+
+    return booking;
   }
 
   async cancelSeats(
