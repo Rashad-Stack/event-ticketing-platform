@@ -273,6 +273,27 @@ async function cleanupFixture(
   });
 }
 
+async function waitForTickets(
+  prisma: PrismaService["client"],
+  eventId: string,
+  expectedCount: number,
+  timeoutMs = 2_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const count = await prisma.ticket.count({ where: { eventId } });
+
+    if (count >= expectedCount) return;
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  throw new Error(
+    `Expected ${expectedCount} tickets for event ${eventId} within ${timeoutMs}ms`,
+  );
+}
+
 describe("PaymentsService PostgreSQL integration", () => {
   beforeAll(async () => {
     await prisma.$connect();
@@ -498,6 +519,7 @@ describe("PaymentsService PostgreSQL integration", () => {
     });
 
     await outboxWorker.processPendingEvents();
+    await waitForTickets(prisma, fixture.eventId, 1);
 
     await paymentsService.processWebhook({
       event_id: `evt-tc17-failure-${randomUUID()}`,

@@ -4,6 +4,8 @@ A full-stack live event ticketing application built with React, NestJS, PostgreS
 
 The platform supports event discovery, interactive seat selection, atomic seat holds, booking checkout, fake payment processing, signed payment webhooks, ticket issuance, cancellations, refunds, real-time seat-map updates, and organizer analytics.
 
+**Development effort:** Approximately 50 focused hours.
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -142,6 +144,59 @@ bun run packages/db/prisma/seed.ts
 | Total seats | 158 |
 
 The normal seed creates the demo organizer, venue, event, sections, pricing, and seats.
+
+## Architecture and Data Integrity
+
+### Authentication and Authorization
+
+The backend uses signed JWT access tokens for authentication.
+
+- Passwords are hashed using Argon2id.
+- Protected REST endpoints validate the JWT on the server.
+- Customer and organizer permissions are enforced using role guards.
+- Customers can access only their own bookings.
+- Organizers can access only their own events and reports.
+- The frontend stores the access token in `sessionStorage`, rather than `localStorage`. This limits persistence to the browser tab's session, although it does not eliminate XSS risks.
+
+### Database Constraints and Indexes
+
+PostgreSQL is the source of truth for booking and seat availability.
+
+Important uniqueness constraints:
+
+| Table | Constraint |
+|---|---|
+| User | Unique email |
+| VenueSection | Unique `(venueId, code)` |
+| Seat | Unique `(venueSectionId, row, number)` and `(venueSectionId, label)` |
+| EventSectionPricing | Unique `(eventId, venueSectionId)` |
+| SeatHoldRequest | Unique `(userId, idempotencyKey)` |
+| Booking | Unique idempotency key |
+| Payment | Unique provider reference and idempotency key |
+| PaymentWebhookEvent | Unique provider event ID |
+| Ticket | Unique booking seat and ticket code |
+| Promotion | Unique `(eventId, code)` |
+| RefundAllocation | Unique `(refundId, bookingSeatId)` |
+
+Important query indexes cover event availability, hold expiration, booking ownership and status, payment status, refund lookup, and outbox processing. These include:
+
+- `SeatHold(eventId, seatId, status, expiresAt)`
+- `SeatHoldRequest(userId, idempotencyKey)`
+- `Booking(eventId, status, expiresAt)`
+- `Booking(userId, createdAt)`
+- `BookingSeat(eventId, seatId, status)`
+- `Payment(bookingId, status)`
+- `OutboxEvent(processedAt, availableAt)`
+
+### Concurrency and Transaction Strategy
+
+Seat holds are created inside PostgreSQL transactions. The implementation locks the event row with `SELECT ... FOR UPDATE` before checking availability and creating holds.
+
+This deliberately serializes hold requests for the same event. It protects not only the requested seats but also neighboring seats involved in the lonely-seat rule.
+
+Expired holds are ignored based on their expiration timestamps, so availability does not depend on a background cleanup job.
+
+Payment webhook processing uses durable event records and a transactional outbox. Ticket creation is duplicate-safe, allowing background processing to recover after a restart.
 
 ## Running the Application
 
@@ -390,3 +445,15 @@ The following documents provide additional implementation details:
 ## License
 
 Created as a full-stack technical assessment project.
+
+## Seat Map Screenshots
+
+The responsive seat map was tested at desktop and mobile viewport sizes.
+
+**Desktop**
+
+![Desktop seat map](docs/screenshots/seat-map-desktop.png)
+
+**Mobile**
+
+![Mobile seat map](docs/screenshots/seat-map-mobile.png)

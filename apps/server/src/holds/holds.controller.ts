@@ -17,6 +17,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { RolesGuard } from "../auth/roles.guard";
 import { ZodValidationPipe } from "../common/pipes";
+import { enforceHoldRateLimit } from "./hold-rate-limit";
 import { HoldsService } from "./holds.service";
 
 @Controller("holds")
@@ -44,11 +45,15 @@ export class HoldsController {
       );
     }
 
-    return this.holdsService.createHold(
-      request.user.id,
-      body.eventId,
-      body.seatIds,
-      idempotencyKey.trim(),
+    const userId = request.user.id;
+
+    return enforceHoldRateLimit(userId).then(() =>
+      this.holdsService.createHold(
+        userId,
+        body.eventId,
+        body.seatIds,
+        idempotencyKey.trim(),
+      ),
     );
   }
 }

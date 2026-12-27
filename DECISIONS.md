@@ -123,9 +123,9 @@ If the worker retries a previously completed operation, duplicate-safe ticket cr
 
 This makes the database the durable source of truth rather than relying on an in-memory queue operation.
 
-## C4 — Why Deep Pagination Can Be Slow
+## C4 — Deep Pagination and Report Performance
 
-**Problem**
+**Deep pagination problem**
 
 Offset pagination becomes increasingly expensive for deep pages.
 
@@ -139,19 +139,31 @@ The organizer booking list uses cursor-based pagination instead of an increasing
 
 The query uses a cursor and deterministic ordering by creation time and booking ID. It requests one additional record to determine whether another page exists.
 
-A supporting composite index should match the event filter and ordering columns, such as:
-
-- `eventId`
-- `createdAt`
-- `id`
-
-The actual query plan should be verified with `EXPLAIN ANALYZE` rather than assuming an index is being used.
+A supporting composite index should match the event filter and ordering columns, such as `eventId`, `createdAt`, and `id`. The actual query plan should be verified with `EXPLAIN ANALYZE`.
 
 **Trade-off**
 
 Cursor pagination is efficient for sequential navigation, but it is not designed for arbitrary jumps directly to page 5,000. The client must navigate using cursors.
 
----
+**Report performance**
+
+The organizer reports use aggregate SQL queries rather than loading every booking into application memory and calculating totals in JavaScript.
+
+The booking list uses a bounded page size and selects only the fields needed by the dashboard.
+
+The report integration tests verify that SQL query count remains constant when requesting 10 versus 100 booking rows: both use exactly 3 queries.
+
+The performance dataset contains 200,000 paid bookings.
+
+| Endpoint | Average response time |
+|---|---:|
+| Daily revenue | 0.138 seconds |
+| Section occupancy | 0.168 seconds |
+| Organizer booking list | 0.082 seconds |
+
+All three measured endpoints are below the 300 ms assessment target in the tested local environment. These timings are measurements from the test environment, not a guarantee of production latency.
+
+See `PERFORMANCE.md` for the query-plan comparison and optimization notes.
 
 ## D1 — Database Strategy to Prevent Double-Selling
 
@@ -189,11 +201,11 @@ Locking only the requested seat rows was rejected because it does not protect th
 
 The E-3 concurrency case demonstrates why the lock scope must include the relevant event-level state.
 
-## D1 — Handling the Last Two Adjacent Available Seats
+## D2 — Last Two Seats and the Lonely-Seat Rule
 
 **Decision**
 
-A customer should not be allowed to take only one of two adjacent available seats if doing so creates a new isolated seat.
+A customer must not be allowed to take one of two adjacent available seats if doing so creates a new isolated seat.
 
 For example, if E-4 and E-5 are the only two available adjacent seats:
 
@@ -201,26 +213,11 @@ For example, if E-4 and E-5 are the only two available adjacent seats:
 - Selecting E-5 alone is blocked if it leaves E-4 isolated.
 - Selecting both seats is allowed.
 
-The lonely-seat validation evaluates the resulting row state, not just the selected seats.
+The lonely-seat validation evaluates the resulting row state, not just the selected seats. It considers sold seats, active unexpired holds, and the current selection.
 
 An already-isolated available seat is treated differently: it can be booked because the customer did not create that isolated seat.
 
-This distinction is necessary to preserve TC-04 while preventing new isolated seats under TC-02 and TC-03.
-
-## D2 — The Last Two Seats and the Lonely-Seat Rule
-
-The rule is intended to prevent a booking from creating a new single-seat gap.
-
-It is not intended to make every existing isolated seat permanently unbookable.
-
-The implementation therefore distinguishes between:
-
-- A seat that was already isolated before the current request.
-- A seat that becomes isolated because of the current request.
-
-Only the second case is a violation.
-
-The rule is checked against the complete row state, including sold seats, active holds, and seats in the current selection.
+This distinction preserves TC-04 while preventing new isolated seats under TC-02 and TC-03.
 
 ## D3 — Late Payment after Hold Expiration
 
@@ -371,27 +368,9 @@ Scaling must not move seat availability decisions into an unreliable cache.
 PostgreSQL remains the source of truth for holds, bookings, and sold seats. WebSocket messages communicate changes; clients recover through authoritative snapshots.
 
 ---
+**Screenshots**
 
-## C4 — Query Count and Report Performance
+The repository includes desktop and mobile screenshots demonstrating the responsive seat-map implementation:
 
-The organizer reports use aggregate SQL queries rather than loading every booking into application memory and calculating totals in JavaScript.
-
-The booking list uses a bounded page size and selects only the fields needed by the dashboard.
-
-The report integration tests verify that the SQL query count remains constant when requesting 10 versus 100 booking rows.
-
-The performance dataset contains 200,000 paid bookings.
-
-Measured endpoint averages:
-
-| Endpoint | Average response time |
-|---|---:|
-| Daily revenue | 0.138 seconds |
-| Section occupancy | 0.168 seconds |
-| Organizer booking list | 0.082 seconds |
-
-All three measured endpoints are below the 300 ms assessment target in the tested local environment.
-
-These timings are measurements from the test environment, not a guarantee of production latency.
-
-See `PERFORMANCE.md` for the query-plan comparison and optimization notes.
+- `docs/screenshots/seat-map-desktop.png`
+- `docs/screenshots/seat-map-mobile.png`
