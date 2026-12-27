@@ -13,6 +13,26 @@ type DailyRevenueRow = {
   refundedPoisha: bigint;
 };
 
+type OrganizerBookingsResult = {
+  eventId: string;
+  items: {
+    id: string;
+    status: string;
+    customer: {
+      email: string;
+      name: string;
+    };
+    seatCount: number;
+    subtotalPoisha: number;
+    discountPoisha: number;
+    feePoisha: number;
+    vatPoisha: number;
+    totalPoisha: number;
+    createdAt: Date;
+  }[];
+  nextCursor: string | null;
+  hasMore: boolean;
+};
 @Injectable()
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) { }
@@ -125,28 +145,53 @@ export class ReportsService {
         seatsSold: bigint;
       }[]
     >`
-      SELECT
-        vs.id AS "sectionId",
-        vs.name AS "sectionName",
-        COUNT(DISTINCT s.id)::bigint AS capacity,
-        COUNT(DISTINCT bs.id) FILTER (
-          WHERE bs.status = 'ACTIVE'
-            AND b.status IN ('CONFIRMED', 'PARTIALLY_REFUNDED')
-        )::bigint AS "seatsSold"
-      FROM "EventSectionPricing" esp
-      INNER JOIN "VenueSection" vs
-        ON vs.id = esp."venueSectionId"
-      LEFT JOIN "Seat" s
-        ON s."venueSectionId" = vs.id
-      LEFT JOIN "BookingSeat" bs
-        ON bs."seatId" = s.id
-        AND bs."eventId" = esp."eventId"
-      LEFT JOIN "Booking" b
-        ON b.id = bs."bookingId"
-      WHERE esp."eventId" = ${eventId}::uuid
-      GROUP BY vs.id, vs.name
-      ORDER BY vs.name ASC
-    `;
+  WITH event_sections AS (
+    SELECT
+      vs.id AS "sectionId",
+      vs.name AS "sectionName"
+    FROM "EventSectionPricing" esp
+    INNER JOIN "VenueSection" vs
+      ON vs.id = esp."venueSectionId"
+    WHERE esp."eventId" = ${eventId}::uuid
+  ),
+  capacities AS (
+    SELECT
+      s."venueSectionId" AS "sectionId",
+      COUNT(*)::bigint AS capacity
+    FROM event_sections es
+    INNER JOIN "Seat" s
+      ON s."venueSectionId" = es."sectionId"
+    GROUP BY s."venueSectionId"
+  ),
+  sold AS (
+    SELECT
+      s."venueSectionId" AS "sectionId",
+      COUNT(*)::bigint AS "seatsSold"
+    FROM "BookingSeat" bs
+    INNER JOIN "Booking" b
+      ON b.id = bs."bookingId"
+      AND b."eventId" = bs."eventId"
+    INNER JOIN "Seat" s
+      ON s.id = bs."seatId"
+    INNER JOIN event_sections es
+      ON es."sectionId" = s."venueSectionId"
+    WHERE bs."eventId" = ${eventId}::uuid
+      AND bs.status = 'ACTIVE'
+      AND b.status IN ('CONFIRMED', 'PARTIALLY_REFUNDED')
+    GROUP BY s."venueSectionId"
+  )
+  SELECT
+    es."sectionId",
+    es."sectionName",
+    COALESCE(c.capacity, 0)::bigint AS capacity,
+    COALESCE(s."seatsSold", 0)::bigint AS "seatsSold"
+  FROM event_sections es
+  LEFT JOIN capacities c
+    ON c."sectionId" = es."sectionId"
+  LEFT JOIN sold s
+    ON s."sectionId" = es."sectionId"
+  ORDER BY es."sectionName" ASC
+`;
 
 
     const refunds = await this.prisma.client.$queryRaw<
@@ -196,6 +241,110 @@ export class ReportsService {
           refundedPoisha: refundsBySection.get(row.sectionId) ?? 0,
         };
       }),
+    };
+  }
+
+  async getOrganizerBookings(
+    organizerId: string,
+    eventId: string,
+    filters: {
+      search?: string;
+      status?: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED" |
+      "EXPIRED" | "PARTIALLY_REFUNDED" | "REFUNDED";
+      from?: Date;
+      to?: Date;
+      cursor?: string;
+      limit: number;
+    },
+  ): Promise<OrganizerBookingsResult> {
+    const event = await this.prisma.client.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, organizerId: true },
+    });
+
+    if (!event) {
+      throw new NotFoundException("Event not found");
+    }
+
+    if (event.organizerId !== organizerId) {
+      throw new ForbiddenException("You do not own this event");
+    }
+
+    const bookings = await this.prisma.client.booking.findMany({
+      where: {
+        eventId,
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.from || filters.to
+          ? {
+            createdAt: {
+              ...(filters.from ? { gte: filters.from } : {}),
+              ...(filters.to ? { lte: filters.to } : {}),
+            },
+          }
+          : {}),
+        ...(filters.search
+          ? {
+            user: {
+              email: {
+                contains: filters.search,
+                mode: "insensitive",
+              },
+            },
+          }
+          : {}),
+      },
+      take: filters.limit + 1,
+      ...(filters.cursor
+        ? {
+          cursor: { id: filters.cursor },
+          skip: 1,
+        }
+        : {}),
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        status: true,
+        subtotalPoisha: true,
+        discountPoisha: true,
+        feePoisha: true,
+        vatPoisha: true,
+        totalPoisha: true,
+        createdAt: true,
+        user: {
+          select: {
+            email: true,
+            name: true,
+          },
+        },
+        _count: {
+          select: {
+            seats: true,
+          },
+        },
+      },
+    });
+
+    const hasMore = bookings.length > filters.limit;
+    const items = hasMore
+      ? bookings.slice(0, filters.limit)
+      : bookings;
+
+    return {
+      eventId,
+      items: items.map((booking) => ({
+        id: booking.id,
+        status: booking.status,
+        customer: booking.user,
+        seatCount: booking._count.seats,
+        subtotalPoisha: booking.subtotalPoisha,
+        discountPoisha: booking.discountPoisha,
+        feePoisha: booking.feePoisha,
+        vatPoisha: booking.vatPoisha,
+        totalPoisha: booking.totalPoisha,
+        createdAt: booking.createdAt,
+      })),
+      nextCursor: hasMore ? items[items.length - 1]?.id ?? null : null,
+      hasMore,
     };
   }
 

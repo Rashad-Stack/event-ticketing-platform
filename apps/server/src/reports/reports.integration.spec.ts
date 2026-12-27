@@ -423,4 +423,107 @@ describe("ReportsService PostgreSQL integration", () => {
     );
   });
 
+
+  it("searches organizer bookings by customer email and filters by status", async () => {
+    const fixture = await createFixture();
+
+    const first = await createPaidBooking(
+      fixture,
+      new Date("2026-12-30T17:30:00.000Z"),
+      10000,
+    );
+
+    const second = await createPaidBooking(
+      fixture,
+      new Date("2026-12-30T18:30:00.000Z"),
+      20000,
+    );
+
+    await prisma.booking.update({
+      where: { id: second.bookingId },
+      data: { status: "PARTIALLY_REFUNDED" },
+    });
+
+    const result = await reportsService.getOrganizerBookings(
+      fixture.userIds[0]!,
+      fixture.eventId,
+      {
+        search: "REPORT-CUSTOMER",
+        status: "PARTIALLY_REFUNDED",
+        limit: 25,
+      },
+    );
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]?.id).toBe(second.bookingId);
+    expect(result.items[0]?.status).toBe("PARTIALLY_REFUNDED");
+    expect(result.items[0]?.customer.email).toContain(
+      "report-customer-",
+    );
+
+    expect(first.bookingId).not.toBe(result.items[0]?.id);
+  });
+
+  it("paginates organizer bookings using a cursor without duplicates", async () => {
+    const fixture = await createFixture();
+
+    const first = await createPaidBooking(
+      fixture,
+      new Date("2026-12-30T17:30:00.000Z"),
+      10000,
+    );
+
+    const second = await createPaidBooking(
+      fixture,
+      new Date("2026-12-30T18:30:00.000Z"),
+      20000,
+    );
+
+    const third = await createPaidBooking(
+      fixture,
+      new Date("2026-12-30T19:30:00.000Z"),
+      30000,
+    );
+
+    const firstPage = await reportsService.getOrganizerBookings(
+      fixture.userIds[0]!,
+      fixture.eventId,
+      { limit: 2 },
+    );
+
+    expect(firstPage.items.map((booking) => booking.id)).toEqual([
+      third.bookingId,
+      second.bookingId,
+    ]);
+    expect(firstPage.hasMore).toBe(true);
+    expect(firstPage.nextCursor).toBe(second.bookingId);
+
+    const secondPage = await reportsService.getOrganizerBookings(
+      fixture.userIds[0]!,
+      fixture.eventId,
+      {
+        limit: 2,
+        cursor: firstPage.nextCursor!,
+      },
+    );
+
+    expect(secondPage.items.map((booking) => booking.id)).toEqual([
+      first.bookingId,
+    ]);
+    expect(secondPage.hasMore).toBe(false);
+    expect(secondPage.nextCursor).toBeNull();
+  });
+
+  it("prevents another organizer from listing event bookings", async () => {
+    const fixture = await createFixture();
+
+    await expect(
+      reportsService.getOrganizerBookings(
+        fixture.userIds[1]!,
+        fixture.eventId,
+        { limit: 25 },
+      ),
+    ).rejects.toThrow("You do not own this event");
+  });
+
 });
