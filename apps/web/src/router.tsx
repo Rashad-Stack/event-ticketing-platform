@@ -1,6 +1,7 @@
 import { createBrowserRouter } from "react-router";
 
 import AppShell from "./app-shell";
+import Checkout from "./routes/checkout";
 import EventDetails from "./routes/event-details";
 import Home from "./routes/home";
 import Login from "./routes/login";
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([
       { path: "login", element: <Login /> },
       { path: "register", element: <Register /> },
       { path: "events/:eventId", element: <EventDetails /> },
+      { path: "checkout/:eventId", element: <Checkout /> },
       { path: "*", element: <NotFound /> },
     ],
   },

@@ -1,7 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 import { Check, Clock, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 
 import type {
   EventSeat,
@@ -46,6 +47,7 @@ function formatTime(seconds: number) {
 
 export function SeatMap({ eventId, sections }: SeatMapProps) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [selectedSeats, setSelectedSeats] = useState<
     Map<string, SelectedSeat>
@@ -70,22 +72,67 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
     [selectedSeats],
   );
 
-  // Restore an existing hold after refreshing the page.
+  // Restore an active booking or an unexpired hold.
   useEffect(() => {
-    const saved = sessionStorage.getItem(`ticketing_hold_${eventId}`);
+    const holdStorageKey = `ticketing_hold_${eventId}`;
+    const bookingStorageKey = `ticketing_booking_${eventId}`;
+    const bookingIdempotencyKey = `ticketing_booking_key_${eventId}`;
 
-    if (!saved) return;
+    const savedBooking = sessionStorage.getItem(bookingStorageKey);
+
+    if (savedBooking) {
+      try {
+        const booking = JSON.parse(savedBooking) as {
+          status?: string;
+          expiresAt?: string;
+        };
+
+        const expiresAt = booking.expiresAt
+          ? new Date(booking.expiresAt).getTime()
+          : 0;
+
+        const activePendingBooking =
+          booking.status === "PENDING_PAYMENT" &&
+          Number.isFinite(expiresAt) &&
+          expiresAt > Date.now();
+
+        if (activePendingBooking) {
+          sessionStorage.removeItem(holdStorageKey);
+          setHold(null);
+          setRemainingSeconds(0);
+          return;
+        }
+      } catch {
+        // Invalid saved booking: clear it and allow a fresh reservation.
+      }
+
+      // Expired or completed booking must not block another reservation.
+      sessionStorage.removeItem(bookingStorageKey);
+      sessionStorage.removeItem(bookingIdempotencyKey);
+    }
+
+    const savedHold = sessionStorage.getItem(holdStorageKey);
+
+    if (!savedHold) {
+      setHold(null);
+      setRemainingSeconds(0);
+      return;
+    }
 
     try {
-      const parsed = JSON.parse(saved) as CreateHoldResponse;
+      const parsed = JSON.parse(savedHold) as CreateHoldResponse;
 
       if (new Date(parsed.expiresAt).getTime() > Date.now()) {
         setHold(parsed);
       } else {
-        sessionStorage.removeItem(`ticketing_hold_${eventId}`);
+        sessionStorage.removeItem(holdStorageKey);
+        setHold(null);
+        setRemainingSeconds(0);
       }
     } catch {
-      sessionStorage.removeItem(`ticketing_hold_${eventId}`);
+      sessionStorage.removeItem(holdStorageKey);
+      setHold(null);
+      setRemainingSeconds(0);
     }
   }, [eventId]);
 
@@ -150,7 +197,7 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
 
     const idempotencyKey =
       previousAttempt &&
-      JSON.stringify(previousAttempt.seatIds) === JSON.stringify(seatIds)
+        JSON.stringify(previousAttempt.seatIds) === JSON.stringify(seatIds)
         ? previousAttempt.key
         : crypto.randomUUID();
 
@@ -179,6 +226,8 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
       await queryClient.invalidateQueries({
         queryKey: eventKeys.detail(eventId),
       });
+
+      navigate(`/checkout/${eventId}`);
     } catch (error) {
       if (axios.isAxiosError<HoldError>(error)) {
         const data = error.response?.data;
@@ -215,8 +264,8 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
         } else {
           setErrorMessage(
             data?.message ??
-              error.message ??
-              "Unable to reserve your seats. Please try again.",
+            error.message ??
+            "Unable to reserve your seats. Please try again.",
           );
         }
       } else {
@@ -302,22 +351,20 @@ export function SeatMap({ eventId, sections }: SeatMapProps) {
                               key={seat.id}
                               type="button"
                               disabled={unavailable || isReserving}
-                              aria-label={`${section.name}, seat ${seat.label}, ${
-                                selected
+                              aria-label={`${section.name}, seat ${seat.label}, ${selected
                                   ? "selected"
                                   : seat.availability?.toLowerCase() ??
-                                    "available"
-                              }`}
+                                  "available"
+                                }`}
                               aria-pressed={selected}
                               onClick={() =>
                                 toggleSeat(seat, pricePoisha, section.name)
                               }
                               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border text-xs font-medium transition-colors disabled:cursor-not-allowed ${statusClass}`}
-                              title={`${seat.label} — ${
-                                selected
+                              title={`${seat.label} — ${selected
                                   ? "Selected"
                                   : seat.availability ?? "AVAILABLE"
-                              }`}
+                                }`}
                             >
                               {selected ? <Check size={15} /> : seat.number}
                             </button>

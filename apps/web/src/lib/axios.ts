@@ -1,4 +1,7 @@
+
 import axios from "axios";
+
+import { clearAuthSession } from "@/lib/auth-session";
 
 const API_URL =
   import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
@@ -24,21 +27,37 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Normalize API errors.
+// Handle expired sessions and preserve useful API errors.
+
 api.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
     if (axios.isAxiosError(error)) {
-      const message =
-        error.response?.data?.message ??
+      if (error.response?.status === 401) {
+        const token = sessionStorage.getItem(TOKEN_KEY);
+
+        if (token) {
+          clearAuthSession();
+          window.location.assign("/login");
+        }
+      }
+
+      const responseMessage = error.response?.data?.message;
+
+      error.message =
+        (Array.isArray(responseMessage)
+          ? responseMessage.join(", ")
+          : typeof responseMessage === "string"
+            ? responseMessage
+            : null) ??
         error.message ??
         "Something went wrong";
 
-      return Promise.reject(new Error(
-        Array.isArray(message) ? message.join(", ") : String(message),
-      ));
+      // Preserve AxiosError and its response data/status.
+      return Promise.reject(error);
     }
 
     return Promise.reject(error);
   },
 );
+
