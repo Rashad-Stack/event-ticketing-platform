@@ -461,8 +461,9 @@ export class BookingsService {
         where: { bookingSeatId: { in: refundedSeatIds } },
       });
 
+
       if (totalRefundPoisha > 0) {
-        await tx.refund.create({
+        const refund = await tx.refund.create({
           data: {
             bookingId,
             paymentId: payment.id,
@@ -471,7 +472,30 @@ export class BookingsService {
             status: "PENDING",
           },
         });
+
+        await tx.refundAllocation.createMany({
+          data: refunds
+            .filter((item) => item.refundPoisha > 0)
+            .map((item) => {
+              const bookingSeat = selectedSeats.find(
+                (seat) => seat.seatId === item.seatId,
+              );
+
+              if (!bookingSeat) {
+                throw new ConflictException(
+                  "Could not find booking seat for refund allocation",
+                );
+              }
+
+              return {
+                refundId: refund.id,
+                bookingSeatId: bookingSeat.id,
+                amountPoisha: item.refundPoisha,
+              };
+            }),
+        });
       }
+
 
       const remainingActiveSeats = await tx.bookingSeat.count({
         where: { bookingId, status: "ACTIVE" },

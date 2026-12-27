@@ -246,10 +246,11 @@ model BookingSeat {
   discountPoisha   Int               @default(0)
   finalPricePoisha Int
 
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  event   Event   @relation(fields: [eventId], references: [id])
-  seat    Seat    @relation(fields: [seatId], references: [id])
-  ticket  Ticket?
+  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  event             Event              @relation(fields: [eventId], references: [id])
+  seat              Seat               @relation(fields: [seatId], references: [id])
+  ticket            Ticket?
+  refundAllocations RefundAllocation[]
 
   @@index([eventId, seatId, status])
   @@index([bookingId])
@@ -336,11 +337,26 @@ model Refund {
   createdAt     DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
 
-  booking     Booking  @relation(fields: [bookingId], references: [id])
-  payment     Payment? @relation(fields: [paymentId], references: [id])
-  processedBy User?    @relation("RefundProcessor", fields: [processedById], references: [id])
+  booking     Booking            @relation(fields: [bookingId], references: [id])
+  payment     Payment?           @relation(fields: [paymentId], references: [id])
+  processedBy User?              @relation("RefundProcessor", fields: [processedById], references: [id])
+  allocations RefundAllocation[]
 
   @@index([bookingId, status])
+}
+
+model RefundAllocation {
+  id            String   @id @default(uuid()) @db.Uuid
+  refundId      String   @db.Uuid
+  bookingSeatId String   @db.Uuid
+  amountPoisha  Int
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  refund      Refund      @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  bookingSeat BookingSeat @relation(fields: [bookingSeatId], references: [id])
+
+  @@unique([refundId, bookingSeatId])
+  @@index([bookingSeatId])
 }
 
 model OutboxEvent {

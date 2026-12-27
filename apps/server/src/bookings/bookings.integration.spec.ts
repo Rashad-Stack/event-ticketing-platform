@@ -279,6 +279,16 @@ describe("BookingsService cancellation PostgreSQL integration", () => {
     expect(refunds[0]?.amountPoisha).toBe(9000);
     expect(refunds[0]?.status).toBe("PENDING");
 
+    const allocations = await prisma.refundAllocation.findMany({
+      where: { refundId: refunds[0]!.id },
+    });
+
+    expect(allocations).toHaveLength(1);
+    expect(allocations[0]?.bookingSeatId).toBe(
+      seats.find((seat) => seat.seatId === cancelledSeatId)?.id,
+    );
+    expect(allocations[0]?.amountPoisha).toBe(9000);
+
     await expect(
       bookingsService.cancelSeats(
         fixture.userIds[1]!,
@@ -321,6 +331,8 @@ describe("BookingsService cancellation PostgreSQL integration", () => {
     expect(updatedPayment.status).toBe("SUCCEEDED");
     expect(refunds).toHaveLength(0);
     expect(seats.every((seat) => seat.status === "REFUNDED")).toBe(true);
+
+
   });
 
   it("does not allow another customer to cancel someone else's booking", async () => {
@@ -373,4 +385,6 @@ it("makes cancelled seats available for another customer to hold", async () => {
 
   expect(hold.seatIds).toContain(cancelledSeatId);
   expect(hold.idempotent).toBe(false);
+
+
 });
