@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards
 } from "@nestjs/common";
@@ -64,6 +65,35 @@ export class BookingsController {
       parsed.data.coupon ?? null,
       idempotencyKey.trim(),
     );
+  }
+
+  @Get()
+  async getMyBookings(
+    @Req() request: AuthenticatedRequest,
+    @Query("cursor") cursor?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const parsedLimit = limit === undefined ? 10 : Number(limit);
+
+    if (
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 50
+    ) {
+      throw new BadRequestException("Limit must be between 1 and 50");
+    }
+
+    if (
+      cursor !== undefined &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursor)
+    ) {
+      throw new BadRequestException("Invalid cursor");
+    }
+
+    return this.bookingsService.getCustomerBookings(request.user.id, {
+      cursor,
+      limit: parsedLimit,
+    });
   }
 
   @Get(":bookingId")

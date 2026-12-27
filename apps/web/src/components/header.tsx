@@ -43,6 +43,19 @@ export default function Header() {
                 {user?.name}
               </span>
 
+              {user?.role === "CUSTOMER" && (
+                <NavLink
+                  to="/my-bookings"
+                  className={({ isActive }) =>
+                    isActive
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }
+                >
+                  My bookings
+                </NavLink>
+              )}
+
               <Button
                 variant="outline"
                 size="sm"

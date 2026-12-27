@@ -57,3 +57,45 @@ export type BookingDetailResult = {
     timezone: string;
   };
 };
+
+export type CustomerBookingsResult = {
+  items: {
+    id: string;
+    eventId: string;
+    status: string;
+    subtotalPoisha: number;
+    discountPoisha: number;
+    feePoisha: number;
+    vatPoisha: number;
+    totalPoisha: number;
+    currency: string;
+    expiresAt: Date;
+    createdAt: Date;
+    event: {
+      name: string;
+      startsAt: Date;
+      timezone: string;
+    };
+    payments: {
+      status: string;
+      amountPoisha: number;
+      currency: string;
+    }[];
+    seats: {
+      id: string;
+      seatId: string;
+      status: string;
+      finalPricePoisha: number;
+      seat: {
+        label: string;
+        row: string;
+        number: number;
+        section: {
+          name: string;
+        };
+      };
+    }[];
+  }[];
+  nextCursor: string | null;
+  hasMore: boolean;
+};

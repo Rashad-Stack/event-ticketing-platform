@@ -13,6 +13,19 @@ import { ReportsService } from "./reports.service";
 
 const reportsService = new ReportsService(new PrismaService(prisma));
 
+const capturedQueries: string[] = [];
+
+const queryLogger = prisma as unknown as {
+  $on: (
+    event: "query",
+    callback: (event: { query: string }) => void,
+  ) => void;
+};
+
+queryLogger.$on("query", (event) => {
+  capturedQueries.push(event.query);
+});
+
 const fixtures: {
   eventId: string;
   venueId: string;
@@ -526,4 +539,60 @@ describe("ReportsService PostgreSQL integration", () => {
     ).rejects.toThrow("You do not own this event");
   });
 
+  it("uses a constant number of SQL queries for 10 and 100 booking rows", async () => {
+    const fixture = await createFixture();
+    const now = new Date();
+
+    const queryTestBookings = Array.from({ length: 100 }, (_, index) => ({
+      id: randomUUID(),
+      eventId: fixture.eventId,
+      userId: fixture.userIds[2]!,
+      status: "CONFIRMED" as const,
+      idempotencyKey: `report-query-count-${randomUUID()}`,
+      subtotalPoisha: 10000,
+      discountPoisha: 0,
+      feePoisha: 0,
+      vatPoisha: 0,
+      totalPoisha: 10000,
+      currency: "BDT",
+      expiresAt: new Date(now.getTime() + 8 * 60 * 1000),
+      createdAt: new Date(now.getTime() + index),
+    }));
+
+    fixture.bookingIds.push(...queryTestBookings.map((booking) => booking.id));
+
+    await prisma.booking.createMany({
+      data: queryTestBookings,
+    });
+
+    capturedQueries.length = 0;
+
+    const ten = await reportsService.getOrganizerBookings(
+      fixture.userIds[0]!,
+      fixture.eventId,
+      { limit: 10 },
+    );
+
+    const tenQueryCount = capturedQueries.length;
+
+    capturedQueries.length = 0;
+
+    const hundred = await reportsService.getOrganizerBookings(
+      fixture.userIds[0]!,
+      fixture.eventId,
+      { limit: 100 },
+    );
+
+    const hundredQueryCount = capturedQueries.length;
+
+    expect(ten.items).toHaveLength(10);
+    expect(hundred.items).toHaveLength(100);
+    expect(tenQueryCount).toBe(hundredQueryCount);
+    expect(tenQueryCount).toBeGreaterThan(0);
+
+    console.log({
+      tenRows: tenQueryCount,
+      hundredRows: hundredQueryCount,
+    });
+  });
 });

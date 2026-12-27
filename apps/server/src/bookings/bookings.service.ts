@@ -10,7 +10,11 @@ import {
   price_booking,
 } from "../pricing/pricing.service";
 import type { PricingSeat } from "../pricing/pricing.types";
-import type { BookingDetailResult, CreateBookingResult } from "./bookings.types";
+import type {
+  BookingDetailResult,
+  CreateBookingResult,
+  CustomerBookingsResult,
+} from "./bookings.types";
 
 
 @Injectable()
@@ -410,6 +414,83 @@ export class BookingsService {
     }
 
     return booking;
+  }
+
+  async getCustomerBookings(
+    userId: string,
+    filters: { cursor?: string; limit: number },
+  ): Promise<CustomerBookingsResult> {
+    const bookings = await this.prisma.client.booking.findMany({
+      where: { userId },
+      take: filters.limit + 1,
+      ...(filters.cursor
+        ? {
+          cursor: { id: filters.cursor },
+          skip: 1,
+        }
+        : {}),
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        eventId: true,
+        status: true,
+        subtotalPoisha: true,
+        discountPoisha: true,
+        feePoisha: true,
+        vatPoisha: true,
+        totalPoisha: true,
+        currency: true,
+        expiresAt: true,
+        createdAt: true,
+        event: {
+          select: {
+            name: true,
+            startsAt: true,
+            timezone: true,
+          },
+        },
+        payments: {
+          select: {
+            status: true,
+            amountPoisha: true,
+            currency: true,
+          },
+        },
+        seats: {
+          select: {
+            id: true,
+            seatId: true,
+            status: true,
+            finalPricePoisha: true,
+            seat: {
+              select: {
+                label: true,
+                row: true,
+                number: true,
+                section: {
+                  select: {
+                    name: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const hasMore = bookings.length > filters.limit;
+    const items = hasMore
+      ? bookings.slice(0, filters.limit)
+      : bookings;
+
+    return {
+      items,
+      nextCursor: hasMore
+        ? items[items.length - 1]?.id ?? null
+        : null,
+      hasMore,
+    };
   }
 
   async cancelSeats(

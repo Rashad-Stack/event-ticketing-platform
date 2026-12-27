@@ -5,6 +5,7 @@ import Checkout from "./routes/checkout";
 import EventDetails from "./routes/event-details";
 import Home from "./routes/home";
 import Login from "./routes/login";
+import MyBookings from "./routes/my-bookings";
 import Register from "./routes/register";
 
 function NotFound() {
@@ -28,6 +29,7 @@ export const router = createBrowserRouter([
       { path: "register", element: <Register /> },
       { path: "events/:eventId", element: <EventDetails /> },
       { path: "checkout/:eventId", element: <Checkout /> },
+      { path: "my-bookings", element: <MyBookings /> },
       { path: "*", element: <NotFound /> },
     ],
   },
