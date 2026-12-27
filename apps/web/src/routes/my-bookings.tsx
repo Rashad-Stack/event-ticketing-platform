@@ -1,5 +1,5 @@
 
-import { CalendarDays, ChevronRight, LoaderCircle, Ticket } from "lucide-react";
+import { CalendarDays, LoaderCircle, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -144,6 +144,11 @@ export default function MyBookings() {
               (seat) => seat.status === "ACTIVE",
             );
             const payment = booking.payments[0];
+            const isExpired =
+              booking.status === "PENDING_PAYMENT" &&
+              new Date(booking.expiresAt).getTime() <= Date.now();
+
+            const displayStatus = isExpired ? "EXPIRED" : booking.status;
 
             const canCancel =
               ["CONFIRMED", "PARTIALLY_REFUNDED"].includes(booking.status) &&
@@ -164,7 +169,7 @@ export default function MyBookings() {
                       {formatDate(booking.event.startsAt)}
                     </p>
                   </div>
-                  <StatusBadge status={booking.status} />
+                  <StatusBadge status={displayStatus} />
                 </div>
 
                 <div className="grid gap-4 border-y py-4 sm:grid-cols-3">
@@ -178,7 +183,7 @@ export default function MyBookings() {
                   <div>
                     <p className="text-xs text-muted-foreground">Payment</p>
                     <p className="mt-1 font-medium">
-                      {payment?.status ?? "Not available"}
+                      {isExpired ? "EXPIRED — PAYMENT WINDOW CLOSED" : payment?.status ?? "Not available"}
                     </p>
                   </div>
 
@@ -208,13 +213,6 @@ export default function MyBookings() {
                           : "Cancel active seats"}
                       </Button>
                     )}
-
-                    <Link
-                      to={`/bookings/${booking.id}`}
-                      className="inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
-                    >
-                      Details <ChevronRight className="ml-1 size-4" />
-                    </Link>
                   </div>
                 </div>
               </article>

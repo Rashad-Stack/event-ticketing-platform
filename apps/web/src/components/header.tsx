@@ -56,6 +56,19 @@ export default function Header() {
                 </NavLink>
               )}
 
+              {user?.role === "ORGANIZER" && (
+                <NavLink
+                  to="/organizer/dashboard"
+                  className={({ isActive }) =>
+                    isActive
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }
+                >
+                  Dashboard
+                </NavLink>
+              )}
+
               <Button
                 variant="outline"
                 size="sm"

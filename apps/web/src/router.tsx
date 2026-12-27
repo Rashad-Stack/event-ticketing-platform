@@ -1,3 +1,4 @@
+
 import { createBrowserRouter } from "react-router";
 
 import AppShell from "./app-shell";
@@ -6,6 +7,7 @@ import EventDetails from "./routes/event-details";
 import Home from "./routes/home";
 import Login from "./routes/login";
 import MyBookings from "./routes/my-bookings";
+import OrganizerDashboard from "./routes/organizer-dashboard";
 import Register from "./routes/register";
 
 function NotFound() {
@@ -30,6 +32,7 @@ export const router = createBrowserRouter([
       { path: "events/:eventId", element: <EventDetails /> },
       { path: "checkout/:eventId", element: <Checkout /> },
       { path: "my-bookings", element: <MyBookings /> },
+      { path: "organizer/dashboard", element: <OrganizerDashboard /> },
       { path: "*", element: <NotFound /> },
     ],
   },

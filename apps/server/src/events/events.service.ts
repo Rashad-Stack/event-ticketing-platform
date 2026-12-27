@@ -8,6 +8,46 @@ type SeatAvailability = "AVAILABLE" | "HELD" | "SOLD";
 export class EventsService {
   constructor(private readonly prisma: PrismaService) { }
 
+  async findOrganizerEvents(
+    organizerId: string,
+  ): Promise<
+    {
+      id: string;
+      name: string;
+      status: string;
+      startsAt: Date;
+      endsAt: Date;
+      timezone: string;
+      venue: {
+        name: string;
+        address: string | null;
+      };
+    }[]
+  > {
+    return this.prisma.client.event.findMany({
+      where: {
+        organizerId,
+      },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        startsAt: true,
+        endsAt: true,
+        timezone: true,
+        venue: {
+          select: {
+            name: true,
+            address: true,
+          },
+        },
+      },
+      orderBy: {
+        startsAt: "asc",
+      },
+    });
+  }
+
   async findPublishedEvents() {
     return this.prisma.client.event.findMany({
       where: {
